@@ -22,19 +22,27 @@ import { hashConversation, breakStickySession, accountedLLMStream, isInferenceSe
  * Timer bounds are failover triggers, never performance fixes: callers move
  * to the next candidate / error path instead of waiting longer.
  */
-function withBoundedWait<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+function withBoundedWait<T>(promise: Promise<T>, ms: number, message: string, signal?: AbortSignal): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), ms);
+  let onAbort: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal?.reason ?? new Error('Streaming caller disconnected'));
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
   });
-  return Promise.race([promise, timeout]).finally(() => {
+  const timeout = new Promise<never>((_, reject) => {
+    if (Number.isFinite(ms)) timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout, aborted]).finally(() => {
     if (timer !== undefined) clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
   });
 }
 
 /** Enforce deadlines even when an adapter ignores AbortSignal while next() hangs. */
 async function* boundedProviderStream<T extends { type: string; data?: any }>(
   stream: AsyncIterable<T>, ttftMs: number, totalMs: number, fallbackDeadline: number,
+  signal?: AbortSignal,
 ): AsyncGenerator<T> {
   const iterator = stream[Symbol.asyncIterator]();
   const started = Date.now();
@@ -50,12 +58,10 @@ async function* boundedProviderStream<T extends { type: string; data?: any }>(
       const remaining = Math.min(...bounds);
       if (remaining <= 0) throw new Error('Upstream stream output deadline exceeded');
       const pending = iterator.next();
-      const next = Number.isFinite(remaining)
-        ? await withBoundedWait(pending, remaining, 'Upstream stream output deadline exceeded')
-        : await pending;
+      const next = await withBoundedWait(pending, remaining, 'Upstream stream output deadline exceeded', signal);
       if (next.done) {
         if (!semanticOutput) throw new Error('Upstream stream completed with zero content tokens');
-        return;
+        throw new Error('Upstream stream closed before terminal done frame');
       }
       const chunk = next.value;
       if (!chunk || typeof chunk.type !== 'string') continue;
@@ -757,8 +763,11 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
 
         usedProviderId = candidate.providerId;
         const controller = new AbortController();
-        const onClientClose = () => controller.abort();
-        request.raw.on('close', onClientClose);
+        const onClientClose = () => {
+          if (!reply.raw.writableEnded) controller.abort(new Error('Streaming caller disconnected'));
+        };
+        request.raw.on('aborted', onClientClose);
+        reply.raw.on('close', onClientClose);
 
         // Upstream stream deadline: bound every candidate's stream so a slow/hung
         // provider cannot stall the gateway indefinitely (which previously surfaced
@@ -767,13 +776,16 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
         // falls back to the next candidate (if nothing has been streamed yet) or
         // emits a clean "Stream failed" error.
         const upstreamTimeoutMs = Number(process.env.DMRX_UPSTREAM_STREAM_TIMEOUT_MS ?? 60000);
-        let deadlineFired = false;
-        const deadline = setTimeout(() => { deadlineFired = true; controller.abort(); }, upstreamTimeoutMs);
+        const deadlineError = Object.assign(new Error(`Upstream stream exceeded ${upstreamTimeoutMs}ms deadline`), { code: 'upstream_stream_timeout' });
+        const deadline = setTimeout(() => {
+          if (!controller.signal.aborted) controller.abort(deadlineError);
+        }, upstreamTimeoutMs);
         // Declared OUTSIDE the try so the catch block (benign-error + fallback paths) can read them.
         let collectedToolCalls = false;
         let firstTokenAt: number | undefined;
         let streamPromptTokens = 0;
         let streamCompletionTokens = 0;
+        let streamFinishReason: string | undefined;
         const collectedContent: string[] = [];
 
         try {
@@ -835,6 +847,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
               ttftMs,
               upstreamTimeoutMs,
               fallbackDeadline,
+              controller.signal,
             ),
           });
           // `any` preserves the loop body's pre-existing loose access to
@@ -893,12 +906,13 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
               if (collectedContent.length === 0 && !collectedToolCalls) {
                 throw new Error('Upstream stream completed with zero content tokens');
               }
+              streamFinishReason = chunk.data?.finishReason ?? (collectedToolCalls ? 'tool_calls' : 'stop');
               data = `data: ${JSON.stringify({
                 id: requestId,
                 object: 'chat.completion.chunk',
                 model: candidate.modelId,
                 dmrx_provider: candidate.providerId,
-                choices: [{ index: 0, delta: {}, finish_reason: collectedToolCalls ? 'tool_calls' : 'stop' }],
+                choices: [{ index: 0, delta: {}, finish_reason: streamFinishReason }],
                 usage: {
                   prompt_tokens: streamPromptTokens,
                   completion_tokens: streamCompletionTokens,
@@ -938,13 +952,10 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
             if (chunk.type === 'done') break;
           }
           if (controller.signal.aborted) {
-            if (deadlineFired) {
+            if (controller.signal.reason === deadlineError) {
               // Upstream stream exceeded the deadline: treat as a stream error so the
               // fallback path (next candidate, if nothing streamed yet) engages.
-              lastStreamError = new Error(`Upstream stream exceeded ${upstreamTimeoutMs}ms deadline`);
-              (request as any).metrics = (request as any).metrics || {};
-              (request as any).metrics.errorCode = 'upstream_stream_timeout';
-              break;
+              throw controller.signal.reason;
             }
             clientAborted = true;
             break;
@@ -970,7 +981,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
           } catch (usageErr) {
             logger.warn({ err: usageErr, provider: candidate.providerId }, 'Failed to record streaming usage');
           }
-          if (collectedContent.length > 0) {
+          if (collectedContent.length > 0 && streamFinishReason === 'stop') {
             const { storeRouteCache } = await import('@dmr-x/cache');
             const assembledResponse = {
               id: requestId,
@@ -980,7 +991,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
               choices: [{
                 index: 0,
                 message: { role: 'assistant', content: collectedContent.join('') },
-                finish_reason: 'stop',
+                finish_reason: streamFinishReason,
               }],
               usage: { prompt_tokens: streamPromptTokens, completion_tokens: streamCompletionTokens, total_tokens: streamPromptTokens + streamCompletionTokens },
             };
@@ -1016,7 +1027,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
             }
             break;
           }
-          if (controller.signal.aborted) {
+          if (controller.signal.aborted && controller.signal.reason !== deadlineError) {
             clientAborted = true;
             logger.debug({ requestId, provider: candidate.providerId }, 'Stream aborted by client disconnect');
             break;
@@ -1031,52 +1042,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
             );
             continue;
           }
-          // If a stream errors after bytes have been sent, the handler writes a
-          // clean terminal frame with `finish_reason: 'stop'` and sets
-          // `succeeded = true`. The comment scopes this to free-tier providers
-          // emitting a trailing error frame, but the branch has **no such
-          // discriminator** — it catches a provider dropping at token 5 of 500
-          // identically. The client receives a truncated response
-          // indistinguishable from a complete one.
-          //
-          // FIX (R7): only treat a post-output error as benign if the stream
-          // already delivered meaningful content (>100 chars) AND the error is
-          // a known trailing-error pattern (free-tier providers sometimes emit
-          // a trailing error frame after valid content). Otherwise, report it
-          // as a real error.
-          if (streamedAnyOutput) {
-            const chunkErr = streamError as { __streamChunkError?: boolean };
-            const isKnownTrailingError = chunkErr.__streamChunkError &&
-              collectedContent.length > 100;
-            if (isKnownTrailingError) {
-              logger.warn(
-                { err: streamError instanceof Error ? streamError.message : streamError, requestId, provider: candidate.providerId },
-                'Stream error after output already sent; treating as benign and closing stream'
-              );
-              const finishReason = collectedToolCalls ? 'tool_calls' : 'stop';
-              const doneFrame = `data: ${JSON.stringify({
-                id: requestId,
-                object: 'chat.completion.chunk',
-                choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
-                usage: {
-                  prompt_tokens: streamPromptTokens,
-                  completion_tokens: streamCompletionTokens,
-                  total_tokens: streamPromptTokens + streamCompletionTokens,
-                } })}\n\n`;
-              if (!reply.raw.write(doneFrame)) {
-                await new Promise<void>((resolve) => {
-                  const onDrain = () => { reply.raw.off('close', onClose); reply.raw.off('error', onError); resolve(); };
-                  const onClose = () => { reply.raw.off('drain', onDrain); reply.raw.off('error', onError); resolve(); };
-                  const onError = () => { reply.raw.off('drain', onDrain); reply.raw.off('close', onClose); resolve(); };
-                  reply.raw.once('drain', onDrain);
-                  reply.raw.once('close', onClose);
-                  reply.raw.once('error', onError);
-                });
-              }
-              succeeded = true;
-              break;
-            }
-          }
+
           // Cannot fall back (already streamed output, or no candidates left).
           // ROOT-CAUSE FIX (smooth-flow / sticky self-healing): if the provider
           // failed with a definitive 401/403/404 (auth / model-not-found / forbidden),
@@ -1128,7 +1094,8 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
           break;
         } finally {
           clearTimeout(deadline);
-          request.raw.off('close', onClientClose);
+          request.raw.off('aborted', onClientClose);
+          reply.raw.off('close', onClientClose);
           controller.abort(); // release the abandoned candidate after deciding failover
         }
       }
