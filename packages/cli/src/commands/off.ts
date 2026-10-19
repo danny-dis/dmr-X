@@ -12,6 +12,7 @@ import { join, dirname } from 'node:path';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import ora from 'ora';
+import { removeClaudeSettings } from '../lib/client-claude-receipt';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -144,18 +145,18 @@ interface OffStep {
 
 function offClaudeCode(): OffStep {
   const filePath = join(homedir(), '.claude', 'settings.json');
-  if (!existsSync(filePath)) return { name: 'Claude Code', removed: false };
-  const backup = backupFile(filePath);
-  const config = readJSON(filePath);
-  const ps = config.projectSettings as Record<string, unknown> | undefined;
-  if (!ps || typeof ps !== 'object') return { name: 'Claude Code', file: filePath, removed: false };
-  if (!('dmr-x' in ps)) return { name: 'Claude Code', file: filePath, removed: false, backup };
-  delete ps['dmr-x'];
-  if (Object.keys(ps).length === 0) {
-    delete config.projectSettings;
+  try {
+    const result = removeClaudeSettings(filePath);
+    if (result.manualRestore || result.conflicts.length) {
+      const detail = result.manualRestore ? 'no restoration receipt; managed env fields left untouched'
+        : `preserved later user edits to ${result.conflicts.join(', ')}; restored ${result.restored} owned fields`;
+      throw new Error(`Manual restore needed: ${detail}`);
+    }
+    return { name: 'Claude Code', file: result.file, backup: result.backup, removed: result.removed };
+  } catch (error) {
+    process.exitCode = 1;
+    throw error;
   }
-  safeWriteFile(filePath, JSON.stringify(config, null, 2) + '\n');
-  return { name: 'Claude Code', file: filePath, backup, removed: true };
 }
 
 function offOpencode(): OffStep {
@@ -287,6 +288,7 @@ export function createOffCommand(): Command {
 
       let removedCount = 0;
       let notFoundCount = 0;
+      let failedCount = 0;
 
       for (const r of runners) {
         const spinner = ora(`Removing ${r.label} configuration...`).start();
@@ -306,13 +308,17 @@ export function createOffCommand(): Command {
           console.log();
         } catch (err) {
           spinner.stop();
+          failedCount++;
+          process.exitCode = 1;
           const msg = err instanceof Error ? err.message : String(err);
           console.log(`  ${chalk.red('✗')} ${chalk.white(r.label)} failed — ${chalk.red(msg)}`);
           console.log();
         }
       }
 
-      if (removedCount > 0) {
+      if (failedCount > 0) {
+        console.log(chalk.red.bold(`  Teardown incomplete: ${failedCount} target${failedCount === 1 ? '' : 's'} failed.`));
+      } else if (removedCount > 0) {
         console.log(chalk.green.bold('  Teardown complete.'));
       } else if (notFoundCount > 0) {
         console.log(chalk.yellow('  Nothing to remove.'));

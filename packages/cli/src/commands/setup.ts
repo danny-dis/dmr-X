@@ -12,6 +12,7 @@ import { join, dirname } from 'node:path';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import ora from 'ora';
+import { writeClaudeSettings } from '../lib/client-claude';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -20,12 +21,8 @@ import ora from 'ora';
 function backupFile(filePath: string): string | undefined {
   if (!existsSync(filePath)) return undefined;
   const backup = `${filePath}.backup.${Date.now()}`;
-  try {
-    copyFileSync(filePath, backup);
-    return backup;
-  } catch {
-    return undefined;
-  }
+  copyFileSync(filePath, backup);
+  return backup;
 }
 
 function readJSON(filePath: string): Record<string, unknown> {
@@ -69,7 +66,7 @@ function addTomlSection(content: string, section: string, entries: Record<string
           i++;
         }
         for (const [k, v] of Object.entries(entries)) {
-          out.push(`${k} = "${v}"`);
+          out.push(`${k} = ${JSON.stringify(v)}`);
         }
       } else {
         if (!inSection) out.push(lines[i]);
@@ -78,13 +75,13 @@ function addTomlSection(content: string, section: string, entries: Record<string
     }
     if (!replaced) {
       out.push('', header);
-      for (const [k, v] of Object.entries(entries)) out.push(`${k} = "${v}"`);
+      for (const [k, v] of Object.entries(entries)) out.push(`${k} = ${JSON.stringify(v)}`);
     }
     return out.join('\n');
   }
   const trimmed = content.trimEnd();
   return trimmed + '\n' + header + '\n' +
-    Object.entries(entries).map(([k, v]) => `${k} = "${v}"`).join('\n') + '\n';
+    Object.entries(entries).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join('\n') + '\n';
 }
 
 // ---------------------------------------------------------------------------
@@ -129,8 +126,13 @@ interface EnvVarEntry {
 }
 
 function patchShellProfile(profilePath: string, vars: EnvVarEntry[]): { backup?: string; changes: number } {
+  const entries = vars.map(({ key, value }) => {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error('Invalid environment variable name');
+    if (/[\r\n]/.test(value)) throw new Error('Environment variable value must not contain line breaks');
+    return { key, line: `export ${key}='${value.replaceAll("'", "'\"'\"'")}'` };
+  });
   if (!existsSync(profilePath)) {
-    const content = vars.map(v => `export ${v.key}="${v.value}"`).join('\n') + '\n';
+    const content = entries.map(v => v.line).join('\n') + '\n';
     safeWriteFile(profilePath, content);
     return { changes: vars.length };
   }
@@ -139,19 +141,19 @@ function patchShellProfile(profilePath: string, vars: EnvVarEntry[]): { backup?:
   let content = readFileSync(profilePath, 'utf-8');
   let changes = 0;
 
-  for (const v of vars) {
+  for (const v of entries) {
     const regex = new RegExp(`^export\\s+${v.key}=.*$`, 'gm');
     if (regex.test(content)) {
-      content = content.replace(regex, `export ${v.key}="${v.value}"`);
+      content = content.replace(regex, () => v.line);
     } else {
       // Add before any interactive-shell guard that stops processing
       const insertAt = content.search(/\n# (>>>|<<<|End of|mesg|if \[)/);
       if (insertAt >= 0) {
         const before = content.slice(0, insertAt);
         const after = content.slice(insertAt);
-        content = before + `export ${v.key}="${v.value}"\n` + after;
+        content = before + (before.endsWith('\n') || !before ? '' : '\n') + `${v.line}\n` + after;
       } else {
-        content += `export ${v.key}="${v.value}"\n`;
+        content += (content.endsWith('\n') || !content ? '' : '\n') + `${v.line}\n`;
       }
     }
     changes++;
@@ -173,15 +175,9 @@ interface SetupStep {
 }
 
 function setupClaudeCode(baseUrl: string, apiKey: string): SetupStep {
-  const dir = join(homedir(), '.claude');
-  const filePath = join(dir, 'settings.json');
-  const backup = backupFile(filePath);
-  const config = readJSON(filePath);
-  const projectSettings = (config.projectSettings as Record<string, unknown>) || {};
-  projectSettings['dmr-x'] = { baseUrl, apiKey };
-  config.projectSettings = projectSettings;
-  safeWriteFile(filePath, JSON.stringify(config, null, 2) + '\n');
-  return { name: 'Claude Code', file: filePath, backup };
+  const filePath = join(homedir(), '.claude', 'settings.json');
+  const result = writeClaudeSettings({ settingsPath: filePath, baseUrl, apiKey });
+  return { name: 'Claude Code', file: result.file, backup: result.backup };
 }
 
 function setupOpencode(baseUrl: string, apiKey: string): SetupStep {
@@ -326,6 +322,7 @@ export function createSetupCommand(): Command {
       }
 
       const results: SetupStep[] = [];
+      let failures = 0;
 
       for (const r of runners) {
         const spinner = ora(`Configuring ${r.label}...`).start();
@@ -338,6 +335,7 @@ export function createSetupCommand(): Command {
           if (result.backup) console.log(chalk.gray(`    Backup: ${result.backup}`));
           console.log();
         } catch (err) {
+          failures++;
           spinner.stop();
           const msg = err instanceof Error ? err.message : String(err);
           console.log(`  ${chalk.red('✗')} ${chalk.white(r.label)} failed — ${chalk.red(msg)}`);
@@ -348,7 +346,10 @@ export function createSetupCommand(): Command {
       console.log(chalk.gray(`  Gateway: ${baseUrl}`));
       if (apiKey) console.log(chalk.gray('  API key: [set]'));
       console.log();
-      console.log(chalk.green.bold('  Setup complete.'));
+      if (failures) {
+        process.exitCode = 1;
+        console.log(chalk.red.bold(`  Setup incomplete: ${failures} target(s) failed.`));
+      } else console.log(chalk.green.bold('  Setup complete.'));
       console.log();
     });
 }
