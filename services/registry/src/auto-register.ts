@@ -5,6 +5,7 @@ import { getDb } from '@dmr-x/db';
 import { logger, eventBus, SystemEvents } from '@dmr-x/utils';
 
 import { discoverOpenAIModels, type DiscoveredModel, OPENROUTER_VIRTUAL_MODEL_IDS } from './model-discovery.js';
+import { resolveModelPrice } from './discovered-pricing.js';
 import { PROVIDER_CATALOG, type ProviderTemplate, type ModelTemplate, getBenchmarkIntelligenceRank } from './provider-catalog.js';
 
 /**
@@ -42,18 +43,9 @@ function enrichFromCatalog(
     modality: model.modality || tmpl.modalities[0] || 'llm',
     contextWindow: model.contextWindow ?? tmpl.contextWindow ?? null,
     maxOutputTokens: model.maxOutputTokens ?? tmpl.maxOutputTokens ?? null,
-    // Union costs: prefer the discovered value when it is a positive number,
-    // otherwise fall back to the catalog. Clamp negatives (OpenRouter's "-1"
-    // sentinel) so a bad upstream price can never reach model_profiles.
-    inputCostPer1M:
-      Number.isFinite(model.inputCostPer1M) && model.inputCostPer1M > 0
-        ? model.inputCostPer1M
-        : Math.max(0, tmpl.inputCostPer1M ?? 0),
-    outputCostPer1M:
-      Number.isFinite(model.outputCostPer1M) && model.outputCostPer1M > 0
-        ? model.outputCostPer1M
-        : Math.max(0, tmpl.outputCostPer1M ?? 0),
-    costPerImage: Math.max(0, model.costPerImage || tmpl.costPerImage || 0),
+    inputCostPer1M: resolveModelPrice(model.inputCostPer1M, tmpl.inputCostPer1M),
+    outputCostPer1M: resolveModelPrice(model.outputCostPer1M, tmpl.outputCostPer1M),
+    costPerImage: resolveModelPrice(model.costPerImage, tmpl.costPerImage),
     // Union capabilities. Discovery always returns at least ['streaming'] —
     // the old `length > 0` check meant the catalog's richer capability set
     // (tool_use, json_mode, reasoning, ...) was silently discarded for every
@@ -569,22 +561,7 @@ export async function autoRegisterProviders(): Promise<string[]> {
       );
 
       // Resolve model list: static catalog OR live /v1/models discovery
-      let modelsForInsert: Array<{
-        modelId: string;
-        displayName: string;
-        modality: string;
-        contextWindow: number | null;
-        maxOutputTokens: number | null;
-        inputCostPer1M: number;
-        outputCostPer1M: number;
-        costPerImage: number;
-        capabilities: string[];
-        specializations: string[];
-        rateLimits?: { rpm?: number; rpd?: number; tpm?: number; tpd?: number };
-        monthlyTokenBudget?: number;
-        intelligenceRank?: number;
-        speedRank?: number;
-      }> = [];
+      let modelsForInsert: DiscoveredModel[] = [];
 
       // Live discovery is the source of truth for WHICH models exist and what
       // their context windows are — a hand-maintained catalog goes stale and
@@ -623,9 +600,9 @@ export async function autoRegisterProviders(): Promise<string[]> {
             modality: m.modalities[0] || 'llm',
             contextWindow: m.contextWindow ?? null,
             maxOutputTokens: m.maxOutputTokens ?? null,
-            inputCostPer1M: m.inputCostPer1M ?? 0,
-            outputCostPer1M: m.outputCostPer1M ?? 0,
-            costPerImage: m.costPerImage ?? 0,
+            inputCostPer1M: resolveModelPrice(m.inputCostPer1M),
+            outputCostPer1M: resolveModelPrice(m.outputCostPer1M),
+            costPerImage: resolveModelPrice(m.costPerImage),
             capabilities: m.capabilities,
             specializations: m.specializations,
             rateLimits: m.freeTier?.rateLimits,
@@ -720,8 +697,8 @@ export async function autoRegisterProviders(): Promise<string[]> {
           caps.has('reasoning') ? 1 : 0,
           m.contextWindow,
           m.maxOutputTokens,
-          m.inputCostPer1M / 1000,
-          m.outputCostPer1M / 1000,
+          m.inputCostPer1M != null ? m.inputCostPer1M / 1000 : null,
+          m.outputCostPer1M != null ? m.outputCostPer1M / 1000 : null,
           m.costPerImage,
           getInitialQualityScore(capabilityTier),
           isActive ? 1 : 0,

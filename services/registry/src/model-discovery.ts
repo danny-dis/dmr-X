@@ -17,9 +17,9 @@ export interface DiscoveredModel {
   modality: string;
   contextWindow: number | null;
   maxOutputTokens: number | null;
-  inputCostPer1M: number;
-  outputCostPer1M: number;
-  costPerImage: number;
+  inputCostPer1M: number | null;
+  outputCostPer1M: number | null;
+  costPerImage: number | null;
   capabilities: string[];
   specializations: string[];
   /** If true, this model is only available via OAuth subscription auth (not API key) */
@@ -223,7 +223,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 /**
  * Map a raw model object into our normalized shape.
- * Conservative defaults: $0 cost, 'streaming' capability only,
+ * Conservative defaults: unknown cost, 'streaming' capability only,
  * modality 'llm' unless the payload hints otherwise.
  */
 /**
@@ -247,9 +247,9 @@ function normalizeModel(raw: Record<string, unknown>): DiscoveredModel {
       modality: 'llm',
       contextWindow: null,
       maxOutputTokens: null,
-      inputCostPer1M: 0,
-      outputCostPer1M: 0,
-      costPerImage: 0,
+      inputCostPer1M: null,
+      outputCostPer1M: null,
+      costPerImage: null,
       capabilities: [],
       specializations: [],
     };
@@ -288,24 +288,28 @@ function normalizeModel(raw: Record<string, unknown>): DiscoveredModel {
 /**
  * Read pricing when the provider publishes it (gitlawb exposes `pricing`,
  * OpenRouter exposes per-token strings). Values are normalised to cost per
- * 1M tokens. Returns zeros when nothing is published — never invents a price.
+ * 1M tokens. Missing or invalid prices stay unknown, not free.
  */
 function extractPricing(raw: Record<string, unknown>): {
-  inputPer1M: number;
-  outputPer1M: number;
-  perImage: number;
+  inputPer1M: number | null;
+  outputPer1M: number | null;
+  perImage: number | null;
 } {
   const src = (raw.pricing ?? raw.effective_pricing) as Record<string, unknown> | undefined;
   if (!src || typeof src !== 'object') {
-    return { inputPer1M: 0, outputPer1M: 0, perImage: 0 };
+    return { inputPer1M: null, outputPer1M: null, perImage: null };
   }
   // OpenRouter publishes per-token decimals as strings; per-1M variants are
   // already scaled. Detect which by field name rather than by magnitude.
-  const perToken = (v: unknown): number => {
+  const per1M = (v: unknown): number | null => {
+    if (typeof v !== 'number' && (typeof v !== 'string' || !v.trim())) return null;
     const n = numberOrNull(v);
-    return n === null ? 0 : n * 1_000_000;
+    return n !== null && n >= 0 ? n : null;
   };
-  const per1M = (v: unknown): number => numberOrNull(v) ?? 0;
+  const perToken = (v: unknown): number | null => {
+    const n = per1M(v);
+    return n === null ? null : per1M(n * 1_000_000);
+  };
 
   const input =
     src.input_per_1m !== undefined || src.prompt_per_1m !== undefined
@@ -316,15 +320,10 @@ function extractPricing(raw: Record<string, unknown>): {
       ? per1M(src.output_per_1m ?? src.completion_per_1m)
       : perToken(src.output ?? src.completion);
 
-  // Clamp negative values to 0. OpenRouter publishes a "-1" sentinel for its
-  // virtual routing models (openrouter/auto, openrouter/fusion, ...), and a
-  // negative cost poisons every cost-based scorer (meta-model rankers do
-  // `1 - totalCost*1000`, the pipeline scorer normalises `1 - cost/maxCost`),
-  // giving those models an infinite "cheapest" score over every real model.
   return {
-    inputPer1M: Number.isFinite(input) ? Math.max(0, input) : 0,
-    outputPer1M: Number.isFinite(output) ? Math.max(0, output) : 0,
-    perImage: numberOrNull(src.image ?? src.per_image) ?? 0,
+    inputPer1M: input,
+    outputPer1M: output,
+    perImage: per1M(src.image ?? src.per_image),
   };
 }
 

@@ -58,7 +58,22 @@ describe('discoverOpenAIModels', () => {
     expect(result[0].displayName).toBe('openai-fast');
     expect(result[0].modality).toBe('llm');
     expect(result[0].capabilities).toContain('streaming');
-    expect(result[0].inputCostPer1M).toBe(0);
+    expect(result[0].inputCostPer1M).toBeNull();
+    expect(result[0].outputCostPer1M).toBeNull();
+    expect(result[0].costPerImage).toBeNull();
+  });
+
+  it('preserves explicitly free prices without treating missing prices as free', async () => {
+    const fetchImpl = makeFetch([{ url: /.*/, status: 200, body: { data: [
+      { id: 'unknown' },
+      { id: 'explicit-free', pricing: { prompt: '0', completion: '0' } },
+    ] } }]);
+    const result = await discoverOpenAIModels({ baseUrl: 'https://x.test/v1', fetchImpl });
+    expect(result.map(model => ({ id: model.modelId, input: model.inputCostPer1M, output: model.outputCostPer1M })))
+      .toEqual([
+        { id: 'unknown', input: null, output: null },
+        { id: 'explicit-free', input: 0, output: 0 },
+      ]);
   });
 
   it('sends Authorization header when apiKey is provided', async () => {
