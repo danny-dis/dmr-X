@@ -10,14 +10,6 @@ interface WindowData {
   windowStart: number;
 }
 
-// Escalating cooldown durations (ms) based on 429 hit count within 24h
-const COOLDOWN_DURATIONS = [
-  2 * 60_000,      // 1st hit: 2 minutes
-  10 * 60_000,     // 2nd hit: 10 minutes
-  60 * 60_000,     // 3rd hit: 1 hour
-  24 * 60 * 60_000, // 4th+ hit: 24 hours
-];
-
 const TRANSIENT_COOLDOWN_MS = 90_000; // 90s for RPM/TPM 429s
 const PAYMENT_REQUIRED_COOLDOWN_MS = 24 * 60 * 60_000; // 24h for 402
 const MODEL_FORBIDDEN_COOLDOWN_MS = 24 * 60 * 60_000; // 24h for 403
@@ -448,14 +440,12 @@ export class RateLimitService {
     hit.timestamps.push(now);
     this.rateLimitHits.set(key, hit);
 
-    // A valid upstream reset supersedes a locally inferred escalation. Keep
-    // tracking hits so an error without a reset still uses conservative backoff.
+    // Repeated throttling does not prove a daily quota is exhausted.
     const hasReset = upstreamRetryAfterMs !== undefined && Number.isFinite(upstreamRetryAfterMs) && upstreamRetryAfterMs > 0 && upstreamRetryAfterMs <= 24 * 60 * 60_000;
-    const idx = Math.min(hit.timestamps.length - 1, COOLDOWN_DURATIONS.length - 1);
-    const duration = hasReset ? upstreamRetryAfterMs : COOLDOWN_DURATIONS[idx];
+    const duration = hasReset ? upstreamRetryAfterMs : TRANSIENT_COOLDOWN_MS;
 
     this.setCooldown(providerId, modelId, duration);
-    logger.warn({ providerId, modelId, hitCount: hit.timestamps.length, cooldownMs: duration }, 'Escalating cooldown applied');
+    logger.warn({ providerId, modelId, hitCount: hit.timestamps.length, cooldownMs: duration }, 'Rate-limit cooldown applied');
     // setCooldown already persists for long cooldowns; persist here for all durations
     this.persistState();
     return duration;
@@ -531,6 +521,15 @@ export class RateLimitService {
     // Also clear hit tracking to allow fresh escalation
     const hitKey = `${providerId}:${modelId}`;
     this.rateLimitHits.delete(hitKey);
+    try {
+      getDb().prepare(`
+        UPDATE rate_limit_cooldowns
+        SET cooldown_expiry = 0, hit_timestamps = '[]', updated_at = datetime('now')
+        WHERE provider_id = ? AND model_id = ?
+      `).run(providerId, modelId);
+    } catch (error) {
+      logger.debug({ err: error, providerId, modelId }, 'Could not persist cooldown recovery');
+    }
   }
 
   // ── Concurrent Request Tracking ──────────────────────────────────────────

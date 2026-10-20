@@ -8,7 +8,7 @@ export { capabilityFilter } from './pipeline/capability-filter.js';
 export { availabilityFilter } from './pipeline/availability-filter.js';
 export { costLatencyScorer } from './pipeline/cost-latency-scorer.js';
 export { finalSelector, type ThompsonSamplerLike } from './pipeline/final-selector.js';
-export { executeWithFallback, executeWithHedging, resetHedgeState, type AdapterExecutor } from './fallback/fallback-executor.js';
+export { executeWithFallback, executeWithHedging, resetHedgeState, resetProviderErrorCache, type AdapterExecutor } from './fallback/fallback-executor.js';
 // Authoritative inference-accounting seams (begin → execute → settle/release).
 export {
   accountedLLMStream,
