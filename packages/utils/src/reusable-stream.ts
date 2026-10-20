@@ -24,7 +24,7 @@ export class ReusableReadableStream<T> {
   private buffer: T[] = [];
   private consumers = new Map<number, ConsumerState>();
   private nextConsumerId = 0;
-  private sourceReader: ReadableStreamDefaultReader<T> | null = null;
+  private sourceReader: Pick<ReadableStreamDefaultReader<T>, 'read' | 'cancel' | 'releaseLock'> | null = null;
   private sourceComplete = false;
   private sourceError: Error | null = null;
   private pumpStarted = false;
