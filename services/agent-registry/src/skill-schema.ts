@@ -32,7 +32,7 @@ export const SkillListQuerySchema = z.object({
   limit: z.number().min(1).max(100).optional().default(20),
 });
 
-export type SkillListQuery = z.infer<typeof SkillListQuerySchema>;
+export type SkillListQuery = z.input<typeof SkillListQuerySchema>;
 
 export const SkillPatchSchema = z.object({
   oldString: z.string().min(1),
