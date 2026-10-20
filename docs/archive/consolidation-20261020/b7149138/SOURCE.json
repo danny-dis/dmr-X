@@ -1,0 +1,25 @@
+{
+  "task": "R08",
+  "origin": "b714913823e1b51fb56c589e26b080e65daa80bc",
+  "state": "Recovered as historical documents only; not current readiness evidence",
+  "documents": [
+    {
+      "path": "docs/AGENT-FLEET-LOAD-FINDINGS.md",
+      "bytes": 10419,
+      "lines": 224,
+      "sha256": "9ccf82fe2c65cae20b227b2d3446170f9b90e521c4d38045d199554b0fb4b500",
+      "secretScanFindings": [],
+      "archivePath": "docs\\archive\\consolidation-20261020\\b7149138\\AGENT-FLEET-LOAD-FINDINGS.md",
+      "sourceBlob": "1b08f29aa29a1b608ce42e0222a0a61fd0f72d07"
+    },
+    {
+      "path": "docs/PRODUCTION-READINESS-AUDIT.md",
+      "bytes": 45163,
+      "lines": 747,
+      "sha256": "cc5a46c4de7ea2f13c3e4ac7bc64cd3a9af46ae19389a3c45e7e58efae161d20",
+      "secretScanFindings": [],
+      "archivePath": "docs\\archive\\consolidation-20261020\\b7149138\\PRODUCTION-READINESS-AUDIT.md",
+      "sourceBlob": "c3fc05ee2f26089bcce381b14f63e091efef9325"
+    }
+  ]
+}
