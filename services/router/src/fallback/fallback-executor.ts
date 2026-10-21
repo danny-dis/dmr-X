@@ -301,7 +301,7 @@ function isContentPolicyError(error: unknown): boolean {
  * Determine the error category for fallback routing.
  */
 function classifyError(error: unknown): 'rate_limit' | 'context_window' | 'content_policy' | 'quota' | 'model_not_found' | 'auth_error' | 'provider_overloaded' | 'insufficient_quota' | 'error' {
-  if (isInsufficientQuotaError(error)) return 'insufficient_quota';
+  if (isPaymentRequiredError(error) || isInsufficientQuotaError(error)) return 'insufficient_quota';
   if (isRateLimitError(error)) return 'rate_limit';
   if (isContextWindowError(error)) return 'context_window';
   if (isContentPolicyError(error)) return 'content_policy';
@@ -1000,7 +1000,7 @@ export async function executeWithFallback(
       const fallbackErrorCategory = classifyError(error);
       if (fallbackErrorCategory === 'model_not_found' || fallbackErrorCategory === 'auth_error' ||
           fallbackErrorCategory === 'provider_overloaded' || fallbackErrorCategory === 'error' ||
-          fallbackErrorCategory === 'rate_limit') {
+          fallbackErrorCategory === 'rate_limit' || fallbackErrorCategory === 'insufficient_quota') {
         trackModelError(step.provider.providerId, step.provider.modelId, fallbackErrorCategory, extractRetryAfterMs(error), error);
       }
     }

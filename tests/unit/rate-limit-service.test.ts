@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { RateLimitService } from '../../services/quota/src/rate-limit.service.js';
+import { logger } from '@dmr-x/utils';
 
 const { mockCacheStore } = vi.hoisted(() => {
   const store = new Map<string, string>();
@@ -321,7 +322,7 @@ describe('RateLimitService', () => {
     });
   });
 
-  // ── Escalating Cooldown (rateLimitHit) ─────────────────────────────────
+  // ── Evidence-backed Cooldown (rateLimitHit) ────────────────────────────
 
   describe('rateLimitHit tracking', () => {
     it('uses a valid upstream reset rather than escalating beyond it', () => {
@@ -334,17 +335,22 @@ describe('RateLimitService', () => {
     });
 
     it('rejects an unreasonable upstream reset and retains local backoff', () => {
-      expect(service.recordRateLimitHit('p', 'm', 25 * 60 * 60_000)).toBe(2 * 60_000);
-      expect(service.recordRateLimitHit('p', 'm', Number.POSITIVE_INFINITY)).toBe(10 * 60_000);
-      expect(service.getCooldownExpiry('p', 'm')).toBe(Date.now() + 10 * 60_000);
+      for (const reset of [25 * 60 * 60_000, Number.POSITIVE_INFINITY, Number.NaN, -1, 0]) {
+        expect(service.recordRateLimitHit('p', 'm', reset)).toBe(90_000);
+        expect(service.getCooldownExpiry('p', 'm')).toBe(Date.now() + 90_000);
+      }
+      vi.advanceTimersByTime(90_001);
+      expect(service.isOnCooldown('p', 'm')).toBe(false);
     });
 
-    it('should return escalating cooldown durations for successive hits', () => {
-      expect(service.recordRateLimitHit('p', 'm')).toBe(2 * 60_000);
-      expect(service.recordRateLimitHit('p', 'm')).toBe(10 * 60_000);
-      expect(service.recordRateLimitHit('p', 'm')).toBe(60 * 60_000);
-      expect(service.recordRateLimitHit('p', 'm')).toBe(24 * 60 * 60_000);
-      expect(service.recordRateLimitHit('p', 'm')).toBe(24 * 60 * 60_000);
+    it('keeps successive unproven hits transient without inventing daily exhaustion', () => {
+      for (let hit = 0; hit < 5; hit++) {
+        expect(service.recordRateLimitHit('p', 'm')).toBe(90_000);
+        expect(service.getCooldownExpiry('p', 'm')).toBe(Date.now() + 90_000);
+      }
+      expect(service.isOnCooldown('p', 'other-model')).toBe(false);
+      vi.advanceTimersByTime(90_001);
+      expect(service.isOnCooldown('p', 'm')).toBe(false);
     });
 
     it('should apply cooldown after recording a rate limit hit', () => {
@@ -358,16 +364,24 @@ describe('RateLimitService', () => {
       service.recordRateLimitHit('p', 'm');
       service.recordRateLimitHit('p', 'm');
 
-      vi.advanceTimersByTime(24 * 60 * 60_000 + 1000);
-
-      expect(service.recordRateLimitHit('p', 'm')).toBe(2 * 60_000);
+      vi.mocked(logger.warn).mockClear();
+      vi.setSystemTime(Date.now() + 24 * 60 * 60_000 + 1000);
+      expect(service.recordRateLimitHit('p', 'm')).toBe(90_000);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ providerId: 'p', modelId: 'm', hitCount: 1, cooldownMs: 90_000 }),
+        'Rate-limit cooldown applied',
+      );
     });
 
     it('should clear hit tracking on clearCooldown', () => {
       service.recordRateLimitHit('p', 'm');
       service.clearCooldown('p', 'm');
-
-      expect(service.recordRateLimitHit('p', 'm')).toBe(2 * 60_000);
+      vi.mocked(logger.warn).mockClear();
+      expect(service.recordRateLimitHit('p', 'm')).toBe(90_000);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ providerId: 'p', modelId: 'm', hitCount: 1, cooldownMs: 90_000 }),
+        'Rate-limit cooldown applied',
+      );
     });
   });
 

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProviderError } from '../../packages/core/src/types/errors.js';
+import { attachCredentialPoolFailure } from '../../packages/core/src/credential-pool-failure.js';
 import { executeWithFallback, isModelOnErrorCooldown, resetModelErrorCache } from '../../services/router/src/fallback/fallback-executor.js';
 
 const request = { modality: 'llm', messages: [{ role: 'user', content: 'OK' }] } as any;
@@ -57,17 +58,41 @@ describe('fallback readiness regressions', () => {
     expect(executor.execute).toHaveBeenCalledWith('healthy', 'e', request);
   });
 
-  it('treats 429 insufficient_quota as provider-wide for primary and sequential fallbacks', async () => {
+  it('keeps unproven 429 quota failures model-scoped for primary and parallel fallbacks', async () => {
     const primaryExecutor = { execute: vi.fn()
       .mockRejectedValueOnce(new ProviderError('insufficient_quota', 'empty-primary', 429))
       .mockResolvedValueOnce(response('working', 'model')) };
     await executeWithFallback(plan('empty-primary', 'a', [step('working', 'model')]), request, primaryExecutor);
-    expect(isModelOnErrorCooldown('empty-primary', 'sibling')).toBe(true);
+    expect(isModelOnErrorCooldown('empty-primary', 'a')).toBe(true);
+    expect(isModelOnErrorCooldown('empty-primary', 'sibling')).toBe(false);
 
     resetModelErrorCache();
     const fallbackExecutor = { execute: vi.fn()
       .mockRejectedValueOnce(new ProviderError('upstream error', 'primary', 500))
       .mockRejectedValueOnce(new ProviderError('insufficient_quota', 'empty-fallback', 429))
+      .mockResolvedValueOnce(response('working', 'model')) };
+    await executeWithFallback(plan('primary', 'a', [step('empty-fallback', 'b'), step('working', 'model')]), request, fallbackExecutor);
+    expect(isModelOnErrorCooldown('empty-fallback', 'b')).toBe(true);
+    expect(isModelOnErrorCooldown('empty-fallback', 'sibling')).toBe(false);
+  });
+
+  it('keeps provider-wide cooldown for proven primary auth and parallel payment failures', async () => {
+    const primaryFailure = attachCredentialPoolFailure(
+      new ProviderError('Unauthorized', 'empty-primary', 401), 2, [401, 401],
+    );
+    const primaryExecutor = { execute: vi.fn()
+      .mockRejectedValueOnce(primaryFailure)
+      .mockResolvedValueOnce(response('working', 'model')) };
+    await executeWithFallback(plan('empty-primary', 'a', [step('working', 'model')]), request, primaryExecutor);
+    expect(isModelOnErrorCooldown('empty-primary', 'sibling')).toBe(true);
+
+    resetModelErrorCache();
+    const fallbackFailure = attachCredentialPoolFailure(
+      new ProviderError('Payment required', 'empty-fallback', 402), 2, [402, 402],
+    );
+    const fallbackExecutor = { execute: vi.fn()
+      .mockRejectedValueOnce(new ProviderError('upstream error', 'primary', 500))
+      .mockRejectedValueOnce(fallbackFailure)
       .mockResolvedValueOnce(response('working', 'model')) };
     await executeWithFallback(plan('primary', 'a', [step('empty-fallback', 'b'), step('working', 'model')]), request, fallbackExecutor);
     expect(isModelOnErrorCooldown('empty-fallback', 'sibling')).toBe(true);
