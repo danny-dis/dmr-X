@@ -249,12 +249,16 @@ export class RateLimitTracker {
     const tokensResetAt = headers.tokensResetMs !== undefined
       ? new Date(headers.tokensResetMs).toISOString() : null;
 
+    // Persist freshness in the same clock domain used by quota selection.
+    // SQLite VFS time can be ahead of Date.now(), making a fresh row look future-dated.
+    const observedAt = new Date(Date.now()).toISOString();
+
     // Upsert the rate limit state
     db.prepare(`
       INSERT INTO provider_key_rate_limits 
         (id, key_id, provider_id, model_id, requests_limit, requests_remaining, requests_reset_at,
          tokens_limit, tokens_remaining, tokens_reset_at, last_updated, last_request_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'), datetime('now'))
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       ON CONFLICT(id) DO UPDATE SET
         requests_limit = COALESCE(?, requests_limit),
         requests_remaining = COALESCE(?, requests_remaining),
@@ -264,14 +268,14 @@ export class RateLimitTracker {
         tokens_reset_at = COALESCE(?, tokens_reset_at),
         requests_today = CASE WHEN date(last_request_at) = date('now') THEN COALESCE(requests_today, 0) ELSE 0 END,
         tokens_today = CASE WHEN date(last_request_at) = date('now') THEN COALESCE(tokens_today, 0) ELSE 0 END,
-        last_updated = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+        last_updated = ?,
         last_request_at = datetime('now')
     `).run(
       findQuotaObservationId(db, providerId, keyId, modelId), keyId, providerId, modelId ?? null,
       requestsLimit, requestsRemaining, resetAt,
-      tokensLimit, tokensRemaining, tokensResetAt,
+      tokensLimit, tokensRemaining, tokensResetAt, observedAt,
       requestsLimit, requestsRemaining, resetAt,
-      tokensLimit, tokensRemaining, tokensResetAt
+      tokensLimit, tokensRemaining, tokensResetAt, observedAt
     );
 
 

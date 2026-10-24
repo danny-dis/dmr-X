@@ -1,2 +1,4 @@
 # The deterministic catalog generator emits LF and checks exact bytes.
 /packages/core/src/mcp-catalog.ts text eol=lf
+# Migration checksums are immutable across source installs and compiled builds.
+/packages/db/src/migrations/*.sql text eol=lf

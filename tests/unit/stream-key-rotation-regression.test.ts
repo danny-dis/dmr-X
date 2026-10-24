@@ -67,7 +67,7 @@ function openAISSE(text: string): Response {
 function cohereSSE(text: string): Response {
   const payload =
     `data: {"delta":{"message":{"content":{"text":${JSON.stringify(text)}}}}}\n\n` +
-    `data: {"finish_reason":"COMPLETE"}\n\n`;
+    `event: message-end\ndata: {"type":"message-end","delta":{"finish_reason":"COMPLETE"}}\n\n`;
   return new Response(payload, {
     status: 200,
     headers: { 'Content-Type': 'text/event-stream' },

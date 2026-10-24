@@ -15,37 +15,39 @@ export type SseMessage<T> = {
   retry?: number | null | undefined;
 };
 
+type EventParser<T> = (x: SseMessage<string>) => IteratorResult<T, undefined> | undefined;
+type StreamSource<T> = NonNullable<ConstructorParameters<typeof ReadableStream<T>>[0]>;
+type StreamStrategy<T> = ConstructorParameters<typeof ReadableStream<T>>[1];
+type EventStreamOptions = {
+  dataRequired?: boolean;
+  /** Internal parser instrumentation; not a stable API. */
+  _onStateChange?: (state: {
+    bufferLength: number;
+    dataStart: number;
+    scanStart: number;
+    totalScanned: number;
+  }) => void;
+};
+
 /**
- * A ReadableStream that parses SSE from a raw byte stream.
- * Extends ReadableStream<T> so it can be consumed with standard APIs.
+ * A ReadableStream that parses SSE from a raw byte stream, or owns an already
+ * normalized event source. Both paths retain the stream's iterator polyfill.
  */
 export class EventStream<T> extends ReadableStream<T> {
+  constructor(responseBody: ReadableStream<Uint8Array>, parse: EventParser<T>, opts?: EventStreamOptions);
+  constructor(source: StreamSource<T>, strategy?: StreamStrategy<T>);
   constructor(
-    responseBody: ReadableStream<Uint8Array>,
-    parse: (x: SseMessage<string>) => IteratorResult<T, undefined>,
-    opts?: {
-      dataRequired?: boolean;
-      /**
-       * Optional callback fired whenever the internal parser state advances
-       * (after a read, a boundary match, or a buffer compaction). Reports
-       * the current buffer length and the dataStart / scanStart cursors.
-       *
-       * Intended for tests and instrumentation. Not part of the stable API.
-       * @internal
-       */
-      _onStateChange?: (state: {
-        bufferLength: number;
-        dataStart: number;
-        scanStart: number;
-        /**
-         * Cumulative bytes examined by findBoundary over the lifetime of
-         * the stream. The O(n) parser keeps this linear in the total
-         * input size; an O(n^2) parser would make it quadratic.
-         */
-        totalScanned: number;
-      }) => void;
-    },
+    responseBody: ReadableStream<Uint8Array> | StreamSource<T>,
+    parseOrStrategy?: EventParser<T> | StreamStrategy<T>,
+    opts?: EventStreamOptions,
   ) {
+    if (typeof parseOrStrategy !== 'function') {
+      if ('getReader' in responseBody) throw new TypeError('An SSE byte stream requires a parser');
+      super(responseBody, parseOrStrategy);
+      return;
+    }
+    if (!('getReader' in responseBody)) throw new TypeError('An SSE parser requires a byte stream');
+    const parse = parseOrStrategy;
     const upstream = responseBody.getReader();
     // The buffer accumulates raw bytes read from the upstream. It is a
     // monotonically-growing view: consumed bytes are eventually discarded
@@ -221,7 +223,7 @@ function findBoundary(buf: Uint8Array, start: number): { index: number; length: 
 
 function parseMessage<T>(
   chunk: Uint8Array,
-  parse: (x: SseMessage<string>) => IteratorResult<T, undefined>,
+  parse: (x: SseMessage<string>) => IteratorResult<T, undefined> | undefined,
   state: { eventId: string | undefined },
   dataRequired: boolean,
 ): IteratorResult<T, undefined> | undefined {

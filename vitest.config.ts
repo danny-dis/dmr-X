@@ -1,7 +1,10 @@
 import { defineConfig } from 'vitest/config';
 import { resolve } from 'node:path';
 import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
+
+const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
 // Resolve a package out of Bun's `.bun` install store WITHOUT pinning a
 // version. `storeName` is the store directory prefix (Bun escapes `/` in
@@ -37,7 +40,7 @@ const zodRoot = resolveStorePath('zod', 'zod', '4');
 // mcp-input-validator.test.ts. Duplicating this object across projects (via
 // a single shared reference, not re-declaring it) avoids relying on merge
 // semantics we don't trust for a setting this load-bearing.
-const backendAlias = {
+export const backendAlias = {
   // Workspace packages — point to source so vitest/vite handles TS directly
   '@dmr-x/adapters': resolve(__dirname, 'services/adapters/src'),
   '@dmr-x/core': resolve(__dirname, 'packages/core/src'),
@@ -60,6 +63,7 @@ const backendAlias = {
   '@dmr-x/agent-runtime': resolve(__dirname, 'services/agent-runtime/src'),
   '@dmr-x/godmode': resolve(__dirname, 'services/godmode/src'),
   '@dmr-x/quota': resolve(__dirname, 'services/quota/src'),
+  '@dmr-x/server-manager': resolve(__dirname, 'services/server-manager/src'),
   '@dmr-x/workers': resolve(__dirname, 'services/workers/src'),
   '@dmr-x/mcp-client': resolve(__dirname, 'services/mcp-client/src'),
   '@dmr-x/telemetry': resolve(__dirname, 'services/telemetry/src'),
@@ -104,13 +108,14 @@ export default defineConfig({
         },
         test: {
           name: 'unit',
+          env: { NODE_ENV: 'test' },
           globals: true,
           environment: 'node',
           include: ['tests/unit/**/*.test.ts'],
           // bun:sqlite is a Bun native module — vite cannot transform/resolve
           // it, so externalize it and let the Bun runtime (which spawns the
           // fork workers under `bun vitest run`) load it natively.
-          deps: { external: [/^bun:/] }, 
+          server: { deps: { external: [/^bun:/] } },
           // Vitest's defaults (5s test / 10s hook) assume a machine with CPU
           // to spare. The root config pins `maxForks: 1`, so the whole suite
           // shares one starvable process: anything else busy on the box
@@ -150,10 +155,11 @@ export default defineConfig({
         },
         test: {
           name: 'e2e',
+          env: { NODE_ENV: 'test' },
           globals: true,
           environment: 'node',
           include: ['tests/e2e/**/*.test.ts'],
-          deps: { external: [/^bun:/] }, 
+          server: { deps: { external: [/^bun:/] } },
           exclude: ['node_modules', 'dist', '.turbo', '.claude', '.openclaude'],
           // E2E tests are slow and network-dependent. Single fork, longer
           // timeout, and bail on the first failure so we don't pile up
@@ -192,10 +198,11 @@ export default defineConfig({
         },
         test: {
           name: 'mcp',
+          env: { NODE_ENV: 'test' },
           globals: true,
           environment: 'node',
           include: ['tests/unit/mcp-policy-engine.test.ts', 'tests/unit/mcp-input-validator.test.ts'],
-          deps: { external: [/^bun:/] }, 
+          server: { deps: { external: [/^bun:/] } },
           exclude: ['node_modules', 'dist', '.turbo', '.claude', '.openclaude'],
           pool: 'forks',
         },
@@ -212,6 +219,7 @@ export default defineConfig({
         },
         test: {
           name: 'ui',
+          env: { NODE_ENV: 'test' },
           globals: true,
           environment: 'jsdom',
           include: ['apps/ui/src/**/*.test.{ts,tsx}'],

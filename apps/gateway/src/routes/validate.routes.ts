@@ -31,7 +31,7 @@ export async function validateRoutes(server: FastifyInstance): Promise<void> {
     if (adminKey && adminKey !== 'replace-with-admin-key') {
       const tokenBuf = Buffer.from(token);
       const adminBuf = Buffer.from(adminKey);
-      const FIXED_KEY_LENGTH = 256;
+      const FIXED_KEY_LENGTH = Math.max(256, tokenBuf.length, adminBuf.length);
       const tokenPadded = Buffer.alloc(FIXED_KEY_LENGTH, 0);
       const adminPadded = Buffer.alloc(FIXED_KEY_LENGTH, 0);
       tokenBuf.copy(tokenPadded);
@@ -59,7 +59,7 @@ export async function validateRoutes(server: FastifyInstance): Promise<void> {
        JOIN tenants t ON t.id = ak.tenant_id
        WHERE ak.key_lookup_hash = ?
          AND ak.is_active = 1
-         AND (ak.expires_at IS NULL OR ak.expires_at > datetime('now'))`
+         AND (ak.expires_at IS NULL OR datetime(ak.expires_at) > datetime('now'))`
     ).get(lookupHash) as { id: string; key_hash: string; tenant_name: string } | undefined;
 
     if (found && verifyApiKey(token, found.key_hash)) {
@@ -72,7 +72,7 @@ export async function validateRoutes(server: FastifyInstance): Promise<void> {
        JOIN tenants t ON t.id = ak.tenant_id
        WHERE ak.key_lookup_hash IS NULL
          AND ak.is_active = 1
-         AND (ak.expires_at IS NULL OR ak.expires_at > datetime('now'))`
+         AND (ak.expires_at IS NULL OR datetime(ak.expires_at) > datetime('now'))`
     ).all() as Array<{ id: string; key_hash: string; tenant_name: string }>;
 
     for (const key of legacyRows) {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { logger } from '@dmr-x/utils';
 import { getRateLimitTracker, type KeyQuotaStatus } from './rate-limit-tracker.js';
 import { compareKeyQuota } from './dynamic-limits.js';
@@ -108,7 +109,13 @@ export class KeyRotationService {
    */
   registerKeys(providerId: string, keys: string[]): void {
     const deduped = [...new Set(keys.filter(Boolean))];
-    if (deduped.length === 0) return;
+    if (deduped.length === 0) {
+      this.keys.delete(providerId);
+      this.currentIndex.delete(providerId);
+      this.keyMetadata.delete(providerId);
+      this.selectionCounts.delete(providerId);
+      return;
+    }
 
     const existing = this.keys.get(providerId);
     if (
@@ -120,6 +127,7 @@ export class KeyRotationService {
     }
 
     this.keys.set(providerId, deduped);
+    this.selectionCounts.delete(providerId);
     this.currentIndex.set(providerId, 0);
     this.initKeyMetadata(providerId, deduped);
     logger.info(
@@ -342,8 +350,7 @@ export class KeyRotationService {
    * Hash a key for DB lookups (SHA-256, first 16 chars)
    */
   hashKey(key: string): string {
-    const crypto = require('crypto');
-    return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+    return createHash('sha256').update(key).digest('hex').slice(0, 16);
   }
 
   /**

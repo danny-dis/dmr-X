@@ -24,96 +24,202 @@ export function createOpenAISSEIterator(
   }
 
   let index = 0;
+  let requestId = '';
+  let modelId = '';
+  let finishReason: string | undefined;
+  let usage: DoneStreamChunk['data']['usage'];
+  let completed = false;
+  const signal = options?.signal;
+  let onAbort: (() => void) | undefined;
+  const cleanup = () => {
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
+  };
 
-  const eventStream = new EventStream<StreamChunk>(
-    body,
-    (msg: SseMessage<string>): IteratorResult<StreamChunk, undefined> => {
-      if (msg.data === '[DONE]') {
-        return {
-          done: false,
-          value: { type: 'done', data: {}, index: index++ } as DoneStreamChunk,
-        };
+  // Keep EventStream's framing and return type. This demand-only byte wrapper
+  // detects EOF only after EventStream has exhausted its buffered messages;
+  // a prefetching transform could see EOF before a buffered [DONE] is parsed.
+  const upstream = body.getReader();
+  let byteCancelled = false;
+  const guardedBody = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      let next: Awaited<ReturnType<typeof upstream.read>>;
+      try {
+        next = await upstream.read();
+      } catch (error) {
+        if (byteCancelled) return;
+        upstream.releaseLock();
+        throw error;
       }
+      if (byteCancelled) return;
+      if (next.done) {
+        upstream.releaseLock();
+        if (!completed && !signal?.aborted) {
+          controller.error(Object.assign(new Error('Upstream SSE stream closed before [DONE]'), {
+            code: 'upstream_sse_truncated',
+          }));
+        } else {
+          controller.close();
+        }
+        return;
+      }
+      controller.enqueue(next.value);
+    },
+    cancel(reason) {
+      byteCancelled = true;
+      const cancelled = upstream.cancel(reason);
+      upstream.releaseLock();
+      return cancelled;
+    },
+  }, { highWaterMark: 0 });
 
-      // Handle SSE error events — mark as chunk error so the streaming route's
-      // catch block can distinguish a recoverable upstream error (free-tier
-      // providers emit trailing error frames) from a hard stream failure and
-      // fall back to the next candidate instead of emitting "Stream failed".
+  // EventStream treats a bare undefined parse result as "skip". Wrapping
+  // undefined in {done:false, value:undefined} instead enqueues a broken chunk.
+  const eventStream = new EventStream<StreamChunk>(
+    guardedBody,
+    (msg: SseMessage<string>): IteratorResult<StreamChunk, undefined> | undefined => {
+      if (completed) return { done: true, value: undefined };
+
       if (msg.event === 'error') {
         const err = new Error(`SSE error from upstream: ${msg.data || 'Unknown error'}`) as Error & { code?: string; __streamChunkError?: boolean };
         err.code = 'upstream_sse_error';
         err.__streamChunkError = true;
         throw err;
       }
-
-      try {
-        const parsed = JSON.parse(msg.data!);
-
-        // Check for error in parsed data (some providers send {error: ...} in data)
-        if (parsed.error) {
-          throw new Error(
-            `Upstream streaming error: ${typeof parsed.error === 'string' ? parsed.error : JSON.stringify(parsed.error)}`
-          );
-        }
-
-        // Check for finish_reason error indicators
-        if (parsed.choices?.[0]?.finish_reason === 'content_filter' || parsed.choices?.[0]?.finish_reason === 'safety') {
-          throw new Error(`Stream blocked by content safety filters: ${parsed.choices[0].finish_reason}`);
-        }
-
-        const delta = parsed.choices?.[0]?.delta;
-
-        if (delta) {
-          return {
-            done: false,
-            value: {
-              type: 'token',
-              data: {
-                content: delta.content,
-                tool_calls: delta.tool_calls,
-                role: delta.role,
-              },
-              index: index++,
-            } as TokenStreamChunk,
-          };
-        }
-      } catch (parseErr) {
-        // Only skip parse errors for non-error events
-        if (parseErr instanceof SyntaxError) {
-          logger.warn({ err: parseErr }, 'SSE stream: malformed JSON chunk, skipping');
-        } else {
-          // Re-throw meaningful errors (content filter, upstream error, etc.)
-          throw parseErr;
-        }
+      if (!msg.data) return undefined;
+      if (msg.data === '[DONE]') {
+        completed = true;
+        // The sentinel is terminal even when the provider leaves HTTP open.
+        // Cancel the owned reader, not the locked EventStream exposed to callers.
+        void upstream.cancel('done').catch(() => undefined);
+        return {
+          done: false,
+          value: {
+            type: 'done',
+            data: {
+              requestId,
+              modelId,
+              ...(finishReason !== undefined ? { finishReason } : {}),
+              ...(usage !== undefined ? { usage } : {}),
+            },
+            index: index++,
+          } as DoneStreamChunk,
+        };
       }
 
-      return { done: false, value: undefined as unknown as StreamChunk };
+      let parsed;
+      try {
+        parsed = JSON.parse(msg.data);
+      } catch {
+        // A damaged data frame may have contained output. Silently dropping it
+        // and then accepting [DONE] would certify an incomplete response.
+        throw Object.assign(new Error('Malformed JSON in upstream SSE data frame'), {
+          code: 'upstream_sse_invalid_json',
+        });
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Invalid upstream SSE data object');
+      }
+      if (parsed.error) {
+        throw new Error(
+          `Upstream streaming error: ${typeof parsed.error === 'string' ? parsed.error : JSON.stringify(parsed.error)}`,
+        );
+      }
+
+      if (typeof parsed.id === 'string') requestId = parsed.id;
+      if (typeof parsed.model === 'string') modelId = parsed.model;
+      // Usage is optional, often arriving in a final choices:[] message.
+      // Do not treat absence/null/partial usage as measured zero tokens.
+      const reportedUsage = parsed.usage;
+      if (reportedUsage && ['prompt_tokens', 'completion_tokens', 'total_tokens'].every(
+        key => typeof reportedUsage[key] === 'number' && Number.isFinite(reportedUsage[key]) && reportedUsage[key] >= 0,
+      )) {
+        usage = {
+          prompt_tokens: reportedUsage.prompt_tokens,
+          completion_tokens: reportedUsage.completion_tokens,
+          total_tokens: reportedUsage.total_tokens,
+        };
+      }
+
+      const choice = parsed.choices?.[0];
+      if (choice?.finish_reason === 'content_filter' || choice?.finish_reason === 'safety') {
+        throw new Error(`Stream blocked by content safety filters: ${choice.finish_reason}`);
+      }
+      if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason;
+      const delta = choice?.delta;
+      // Capture terminal metadata AND forward any output on the same frame.
+      // Emitting done here would lose the later optional usage-only frame.
+      if (delta && (delta.content !== undefined || delta.tool_calls !== undefined || delta.role !== undefined)) {
+        return {
+          done: false,
+          value: {
+            type: 'token',
+            data: {
+              content: delta.content,
+              tool_calls: delta.tool_calls,
+              role: delta.role,
+            },
+            index: index++,
+          } as TokenStreamChunk,
+        };
+      }
+      return undefined;
     },
+    { dataRequired: false },
   );
 
-  // Wire external abort signal → cancel the upstream ReadableStream.
-  // This is the propagation point for client-disconnect AbortControllers
-  // in the streaming routes. If the signal fires after the stream has
-  // already finished, the cancel is a no-op.
-  if (options?.signal) {
-    const signal = options.signal;
-    if (signal.aborted) {
-      // Already aborted — cancel synchronously and let the consumer
-      // observe a done iterator.
-      // The consumer may still own the stream's reader. cancel() then
-      // rejects with a locked-stream TypeError; cleanup must not become an
-      // unhandled rejection that shuts down the gateway.
-      void eventStream.cancel(signal.reason).catch(() => {});
-    } else {
-      const onAbort = () => {
-        // Cleanup can reject when the consumer still owns the reader.
-        void eventStream.cancel(signal.reason).catch(() => {});
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-    }
+  // Cancelling only the byte reader cannot retract EventStream's parsed queue
+  // or private buffer. Own that reader and expose a zero-prefetch boundary so
+  // abort can discard every not-yet-delivered token/terminal, including to
+  // direct ReadableStream consumers. close() alone does not discard queues:
+  // https://developer.mozilla.org/en-US/docs/Web/API/ReadableStream/cancel
+  const parsed = eventStream.getReader();
+  let closed = false;
+  let cancellationRequested = false;
+  let outputController: ReadableStreamDefaultController<StreamChunk>;
+  const stop = (reason: unknown) => {
+    cleanup();
+    if (cancellationRequested) return;
+    cancellationRequested = true;
+    const cancelled = parsed.cancel(reason);
+    parsed.releaseLock();
+    // A hostile cancellation hook must not hang iterator return or replace a
+    // primary parser error. Its stream is already closed/discarded by cancel.
+    void cancelled.catch(() => undefined);
+  };
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    cleanup();
+    outputController.close();
+  };
+  const output = new EventStream<StreamChunk>({
+    start(controller) { outputController = controller; },
+    async pull(controller) {
+      if (closed) return;
+      if (signal?.aborted) { close(); stop(signal.reason); return; }
+      try {
+        const next = await parsed.read();
+        if (closed) return;
+        if (signal?.aborted) { close(); stop(signal.reason); return; }
+        if (next.done) { close(); stop('done'); return; }
+        controller.enqueue(next.value);
+        if (next.value.type === 'done') { close(); stop('done'); }
+      } catch (error) {
+        if (closed) return;
+        if (signal?.aborted) { close(); stop(signal.reason); return; }
+        closed = true;
+        controller.error(error);
+        stop(error);
+      }
+    },
+    cancel(reason) { closed = true; stop(reason); },
+  }, { highWaterMark: 0 });
+  if (signal) {
+    onAbort = () => { close(); stop(signal.reason); };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
   }
-
-  return eventStream;
+  return output;
 }
 
 /**

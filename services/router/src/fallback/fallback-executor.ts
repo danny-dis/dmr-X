@@ -1184,7 +1184,7 @@ export async function executeWithHedging(
     | { kind: 'primary'; response: UnifiedResponse }
     | { kind: 'primary-failed'; error: unknown }
     | { kind: 'hedge'; response: UnifiedResponse }
-    | { kind: 'hedge-failed'; error: unknown };
+    | { kind: 'hedge-failed'; error: unknown; executorEntered: boolean };
 
   let primarySettled = false;
 
@@ -1209,7 +1209,7 @@ export async function executeWithHedging(
 
   const hedgeAttempt: Promise<Outcome> = (async (): Promise<Outcome> => {
     try { await bounded(() => new Promise<void>(resolve => setTimeout(resolve, hedge.delayMs))); }
-    catch (error) { return { kind: 'hedge-failed', error }; }
+    catch (error) { return { kind: 'hedge-failed', error, executorEntered: false }; }
     if (primarySettled) {
       // Primary finished inside the threshold — never fire the duplicate.
       return new Promise<Outcome>(() => {}); // never settles; dropped by the race
@@ -1218,16 +1218,20 @@ export async function executeWithHedging(
       { provider: hedgeStep.providerId, modelId: hedgeStep.modelId },
       'Primary exceeded hedge delay — firing alternate'
     );
+    let executorEntered = false;
     const slotId = `${hedgeStep.providerId}:${requestId}:hedge`;
     if (rls) rls.acquireConcurrencySlot(hedgeStep.providerId, slotId);
     try {
       if (options?.quotaService && options?.tenantId) {
         await bounded(() => options.quotaService!.checkQuota(options.tenantId!, hedgeStep.providerId, 0, 0));
       }
-      const response = await bounded(() => executeAndValidate(executor, hedgeStep.providerId, hedgeStep.modelId, request));
+      const response = await bounded(() => {
+        executorEntered = true;
+        return executeAndValidate(executor, hedgeStep.providerId, hedgeStep.modelId, request);
+      });
       return { kind: 'hedge', response };
     } catch (error) {
-      return { kind: 'hedge-failed', error };
+      return { kind: 'hedge-failed', error, executorEntered };
     } finally {
       if (rls) rls.releaseConcurrencySlot(hedgeStep.providerId, slotId);
     }
@@ -1284,8 +1288,12 @@ export async function executeWithHedging(
   // (already-running) primary outcome decide. A settled-but-unsettleable lease
   // is not a failure of the alternate — surface it instead of demoting it.
   if (isInferenceSettlementError(winner.error)) throw winner.error;
-  await bounded(() => applyFailurePenalties(rls, hedgeStep.providerId, hedgeStep.modelId, winner.error));
-  trackModelError(hedgeStep.providerId, hedgeStep.modelId, classifyError(winner.error), extractRetryAfterMs(winner.error), winner.error);
+  // Tenant admission is not evidence about shared upstream readiness. The
+  // canonical wrapper can also refuse admission after executor entry.
+  if (winner.executorEntered && !isInferenceAdmissionError(winner.error)) {
+    await bounded(() => applyFailurePenalties(rls, hedgeStep.providerId, hedgeStep.modelId, winner.error));
+    trackModelError(hedgeStep.providerId, hedgeStep.modelId, classifyError(winner.error), extractRetryAfterMs(winner.error), winner.error);
+  }
   return bounded(() => primaryAttempt.then((outcome) => {
     if (outcome.kind === 'primary') return outcome.response;
     // Primary ALSO failed — hand the whole thing to the sequential chain.

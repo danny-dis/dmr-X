@@ -270,7 +270,10 @@ export function createHttpError(
 ): HttpError {
   let data: HttpErrorData = {};
   try {
-    data = JSON.parse(httpMeta.body);
+    const parsed: unknown = JSON.parse(httpMeta.body);
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      data = parsed as HttpErrorData;
+    }
   } catch {
     // Body is not JSON; use empty data object (non-error for HTTP responses with text bodies)
   }

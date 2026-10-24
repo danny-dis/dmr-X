@@ -233,7 +233,7 @@ export async function authMiddleware(server: FastifyInstance): Promise<void> {
          JOIN tenants t ON t.id = ak.tenant_id
          WHERE ak.key_lookup_hash = ?
            AND ak.is_active = 1
-           AND (ak.expires_at IS NULL OR ak.expires_at > datetime('now'))`
+           AND (ak.expires_at IS NULL OR datetime(ak.expires_at) > datetime('now'))`
       ).get(keyLookupHash) as any;
 
     // Defense in depth: a key_lookup_hash hit implies the exact key (SHA-256
@@ -254,7 +254,7 @@ export async function authMiddleware(server: FastifyInstance): Promise<void> {
          JOIN tenants t ON t.id = ak.tenant_id
          WHERE ak.key_lookup_hash IS NULL
            AND ak.is_active = 1
-           AND (ak.expires_at IS NULL OR ak.expires_at > datetime('now'))`
+           AND (ak.expires_at IS NULL OR datetime(ak.expires_at) > datetime('now'))`
       ).all() as Array<{ id: string; key_hash: string; tenant_id: string; role: string | null; tenant_name: string }>;
 
       for (const key of legacyRows) {

@@ -43,7 +43,7 @@ export function createLogger(name: string): pino.Logger {
     name,
     level: process.env.LOG_LEVEL || 'info',
     transport:
-      !isBun && process.env.NODE_ENV !== 'production'
+      !isBun && process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test'
         ? { target: 'pino-pretty', options: { colorize: true } }
         : undefined,
     // H1 — redact sensitive header values even when callers pass the raw req
