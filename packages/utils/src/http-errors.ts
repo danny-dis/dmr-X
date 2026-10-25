@@ -47,7 +47,7 @@ export class HttpError extends Error {
     httpMeta: HttpMeta,
     data: HttpErrorData = {},
   ) {
-    super(message);
+    super(typeof message === "string" ? message : `HTTP Error ${httpMeta.response.status}`);
     this.statusCode = httpMeta.response.status;
     this.body = httpMeta.body;
     this.headers = httpMeta.response.headers;

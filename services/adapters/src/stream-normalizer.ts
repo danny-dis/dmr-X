@@ -4,6 +4,32 @@ import { EventStream, logger, type SseMessage } from '@dmr-x/utils';
 import { mapAnthropicStopReason } from './anthropic-tools.js';
 import { normalizeAnthropicUsage } from './cache-usage.js';
 
+/** Error, unlike close, retracts a native queued value even while locked. */
+function discardQueuedOutput(
+  controller: ReadableStreamDefaultController<StreamChunk>,
+  reason: unknown,
+): boolean {
+  if ((controller.desiredSize ?? 0) >= 0) return false;
+  controller.error(Object.assign(new DOMException('The operation was aborted', 'AbortError'), { cause: reason }));
+  return true;
+}
+
+// A terminal may have entered a native queue after a pending reader was
+// released. Native close must still settle reader.closed when it is consumed.
+// Keep cancellation of that unread terminal possible without retaining the
+// completed parser/stream through a long-lived caller signal.
+function watchQueuedTerminal(
+  signal: AbortSignal,
+  controllerRef: WeakRef<ReadableStreamDefaultController<StreamChunk>>,
+): void {
+  const onAbort = () => {
+    const controller = controllerRef.deref();
+    if (controller) discardQueuedOutput(controller, signal.reason);
+  };
+  if (signal.aborted) onAbort();
+  else signal.addEventListener('abort', onAbort, { once: true });
+}
+
 /**
  * Parse an OpenAI-compatible SSE response into StreamChunks.
  * Uses the robust EventStream parser that handles multiple boundary formats.
@@ -203,7 +229,11 @@ export function createOpenAISSEIterator(
         if (signal?.aborted) { close(); stop(signal.reason); return; }
         if (next.done) { close(); stop('done'); return; }
         controller.enqueue(next.value);
-        if (next.value.type === 'done') { close(); stop('done'); }
+        if (next.value.type === 'done') {
+          const queued = (controller.desiredSize ?? 0) < 0;
+          close(); stop('done');
+          if (queued && signal) watchQueuedTerminal(signal, new WeakRef(controller));
+        }
       } catch (error) {
         if (closed) return;
         if (signal?.aborted) { close(); stop(signal.reason); return; }
@@ -215,7 +245,11 @@ export function createOpenAISSEIterator(
     cancel(reason) { closed = true; stop(reason); },
   }, { highWaterMark: 0 });
   if (signal) {
-    onAbort = () => { close(); stop(signal.reason); };
+    onAbort = () => {
+      if (discardQueuedOutput(outputController, signal.reason)) { closed = true; cleanup(); }
+      else close();
+      stop(signal.reason);
+    };
     if (signal.aborted) onAbort();
     else signal.addEventListener('abort', onAbort, { once: true });
   }
