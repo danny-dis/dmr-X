@@ -249,6 +249,21 @@ export class QuotaService {
       throw new QuotaExhaustedError();
     }
 
+    // A physical output bound is a floor for token-capacity admission, not a
+    // hint that a configured estimator may discount. Do not shrink the caller
+    // budget or falsify settlement: reject an insufficient lease before HTTP.
+    const outputBound = request.max_tokens;
+    if (typeof outputBound === 'number' && Number.isSafeInteger(outputBound) && outputBound > 0 &&
+        reservation.dimensions.some(d => (d.unit === 'output_tokens' || d.unit === 'total_tokens') &&
+          (!Number.isFinite(d.reserved) || d.reserved < outputBound))) {
+      try {
+        await this.releaseDispatch(reservation.id);
+      } finally {
+        if (holdId) await this.releaseAgentHold(holdId);
+      }
+      throw new QuotaExhaustedError();
+    }
+
     // Keep the lease (and the agent hold) alive for as long as the stream runs.
     const startedAtMs = Date.now();
     const stopKeepalive = this.startAttemptKeepalive(reservation.id, holdId, startedAtMs);
