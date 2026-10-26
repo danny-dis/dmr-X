@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { executeWithFallback, executeWithHedging, executeWithMultiBindingFallback, extractRetryAfterMs, isModelOnErrorCooldown, resetHedgeState, resetModelErrorCache } from '../../services/router/src/fallback/fallback-executor.js';
 import {
   AllProvidersFailedError,
+  FallbackDeadlineExceededError,
   ProviderError,
   ProviderUnavailableError,
   QuotaExhaustedError,
@@ -240,7 +241,7 @@ describe('executeWithFallback', () => {
         rateLimitService: mockRLS,
         freeOnly: true,
         globalTimeoutMs: 100,
-      })).rejects.toThrow(ProviderUnavailableError);
+      })).rejects.toThrow(FallbackDeadlineExceededError);
       expect(mockExecutor.execute).toHaveBeenCalledTimes(1);
     });
 
