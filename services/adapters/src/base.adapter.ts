@@ -305,6 +305,12 @@ export abstract class BaseAdapter implements ProviderAdapter {
         onAbort = expired;
         budget.signal?.addEventListener('abort', onAbort, { once: true });
       })]);
+    } catch (error) {
+      // Aborting the transport is not the same as finishing the dispatch.
+      // Wait for the owned fetch/body/retry operation to observe cancellation
+      // before releasing its caller's admission/settlement lifetime.
+      if (budget.signal?.aborted) await pending.catch(() => {});
+      throw error;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
       if (onAbort) budget.signal?.removeEventListener('abort', onAbort);

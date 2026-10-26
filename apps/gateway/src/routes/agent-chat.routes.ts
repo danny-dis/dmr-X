@@ -29,6 +29,7 @@ import {
 } from '../lib/agent-admission.js';
 import { getRegisteredToolDefinitions, normalizeAllowedTools, cleanupSandboxDir } from './tools.routes.js';
 import { runAgentChatLoop } from './agent-chat-loop.js';
+import { ownAgentRun, cancelAgentRun } from '../lib/agent-run-cancellation.js';
 import { parseQualityTarget } from '../utils/quality-target.js';
 
 // ---------------------------------------------------------------------------
@@ -149,6 +150,7 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
 
     // loadContext acquired a running instance. Cleanup must cover preflight
     // returns as well as the loop's existing hold/lock cleanup below.
+    let runOwner: ReturnType<typeof ownAgentRun> | undefined;
     try {
     const definition = context.definition;
     const requestedConversationId =
@@ -165,6 +167,8 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
     }
     const isNewClaim = claim.outcome === 'claimed';
     void isNewClaim;
+    runOwner = ownAgentRun({ tenantId: tenant.id, instanceId: context.instanceId,
+      agentDefinitionId: definition.id, conversationId: convId }, request, reply);
 
     // Policy-authorized model overrides only: a caller-supplied model outside
     // the agent policy fails closed instead of routing unapproved spend.
@@ -297,6 +301,7 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
         loadedSkillIds,
         runtime: agentRuntimeService,
         conversationId: convId,
+        signal: runOwner.signal,
         onCheckpoint: (turn, conversation) => {
           const saved = agentSessionStore.upsert({
             tenantId: tenant.id,
@@ -327,8 +332,11 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
         agentDefinitionId: definition.id,
         state: conversation,
         status: agentResponseContract(result, conversation).status,
+        statusReason: result.cancelled ? 'cancelled' : result.runTimedOut ? 'run_timeout' : undefined,
         metadata: {
           lastResponseText: result.lastResponseText,
+          cancelled: result.cancelled ?? false,
+          usageIncomplete: result.usageIncomplete ?? false,
           totalTokensUsed: result.totalTokensUsed,
           loadedSkillIds: JSON.stringify(loadedSkillIds),
         },
@@ -480,6 +488,7 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
     }
     } finally {
       // Persistent instances park after a turn; their durable definition,
+      runOwner?.dispose();
       // runtime state and conversation remain available for the next wake-up.
       await agentRuntimeService.markInstanceReady(context.instanceId, tenant.id).catch((err) => {
         logger.warn({ instanceId, err }, 'Failed to park hosted agent instance after chat');
@@ -533,6 +542,7 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
 
     let resolvedInstanceId = instanceId;
     let resumeHoldId: string | undefined;
+    let resumeOwner: ReturnType<typeof ownAgentRun> | undefined;
     let resumeFreeOnly = false;
     try {
       const context = await agentRuntimeService.loadContext(instanceId, tenant.id);
@@ -551,6 +561,8 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
         return reply.code(404).send({ error: { message: 'No durable session to resume' } });
       }
       const loadedSkillIds = JSON.parse(persisted.metadata?.loadedSkillIds ?? '[]');
+      resumeOwner = ownAgentRun({ tenantId: tenant.id, instanceId: context.instanceId,
+        agentDefinitionId: context.definition.id, conversationId }, request, reply);
 
       // Keep `awaiting_approval` when the caller is answering an approval
       // prompt. processApprovalDecisions() refuses to act on any other status,
@@ -637,6 +649,7 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
         loadedSkillIds,
         runtime: agentRuntimeService,
         conversationId,
+        signal: resumeOwner.signal,
         onCheckpoint: (turn, conversation) => {
           const saved = agentSessionStore.upsert({
             tenantId: tenant.id,
@@ -667,8 +680,11 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
         agentDefinitionId: definition.id,
         state: conversation,
         status: agentResponseContract(result, conversation).status,
+        statusReason: result.cancelled ? 'cancelled' : result.runTimedOut ? 'run_timeout' : undefined,
         metadata: {
           lastResponseText: result.lastResponseText,
+          cancelled: result.cancelled ?? false,
+          usageIncomplete: result.usageIncomplete ?? false,
           totalTokensUsed: result.totalTokensUsed,
           loadedSkillIds: JSON.stringify(loadedSkillIds),
         },
@@ -787,6 +803,7 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
       });
     } finally {
       await releaseAgentHold((server as any).quotaService, resumeHoldId);
+      resumeOwner?.dispose();
       await agentRuntimeService.markInstanceReady(resolvedInstanceId, tenant.id).catch((err) => {
         logger.warn({ instanceId, err }, 'Failed to park hosted agent instance after resume');
       });
@@ -887,15 +904,19 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
     ) {
       return reply.code(404).send({ error: 'Conversation not found' });
     }
-    agentSessionStore.upsert({
-      tenantId: tenant.id,
-      conversationId,
-      instanceId: context.instanceId,
-      agentDefinitionId: context.definition.id,
-      state: updateState(persisted.state as ConversationState, { status: 'completed' }),
-      status: 'completed',
-      metadata: (persisted as any).metadata ?? {},
-    });
+    const active = cancelAgentRun({ tenantId: tenant.id, instanceId: context.instanceId,
+      agentDefinitionId: context.definition.id, conversationId });
+    // Active owners checkpoint only after actual cleanup. Completed sessions
+    // are immutable here: repeated cancel never turns success into failure.
+    if (!active && persisted.state.status !== 'completed') {
+      agentSessionStore.upsert({
+        tenantId: tenant.id, conversationId, instanceId: context.instanceId,
+        agentDefinitionId: context.definition.id,
+        state: updateState(persisted.state as ConversationState, { status: 'interrupted' }),
+        status: 'interrupted', statusReason: 'cancelled',
+        metadata: { ...((persisted as any).metadata ?? {}), cancelled: true },
+      });
+    }
     return { status: 'cancelled', conversationId };
   });
 

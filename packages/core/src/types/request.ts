@@ -71,6 +71,8 @@ export interface ToolCall {
 }
 
 export interface UnifiedRequest {
+  /** Caller-owned cancellation, retained through routing and adapter body reads. */
+  signal?: AbortSignal;
   modality: Modality;
   model?: string;
 

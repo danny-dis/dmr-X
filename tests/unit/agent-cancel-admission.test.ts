@@ -46,9 +46,9 @@ describe('cancellation control admission at inference capacity one', () => {
     const response = await app.inject({ method: 'POST', url: cancel + '?probe=1', headers });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ status: 'cancelled', conversationId: 'conversation' });
-    expect(f.sessions.get('a:conversation').status).toBe('completed');
+    expect(f.sessions.get('a:conversation').status).toBe('interrupted');
     expect(f.upsert).toHaveBeenCalledTimes(1);
-    // This repair is admission only: the held operation is deliberately still running.
+    // This synthetic hold is unrelated to this session, so it must remain running.
     expect(finished).toBe(false);
     const next = await app.inject({ method: 'POST', url: '/v1/agentic/hold', headers });
     expect(next.statusCode).toBe(429);

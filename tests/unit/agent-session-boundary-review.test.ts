@@ -258,7 +258,7 @@ describe('hosted agent session boundary (tenant + instance binding)', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ status: 'cancelled', conversationId: CONVERSATION_ID });
     expect(mocks.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: CONVERSATION_ID, status: 'completed' }),
+      expect.objectContaining({ conversationId: CONVERSATION_ID, status: 'interrupted', statusReason: 'cancelled' }),
     );
   });
 

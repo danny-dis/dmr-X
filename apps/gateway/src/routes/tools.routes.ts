@@ -223,8 +223,10 @@ async function executeToolCall(
     router?: any;
     loadedSkills?: string[];
     conversationId?: string;
+    signal?: AbortSignal;
   },
 ): Promise<{ tool_call_id: string; tool_name: string; result: unknown; error?: { message: string } }> {
+  context.signal?.throwIfAborted();
   const tools = getRegisteredSDKToolsCached();
   const parsedCall: ParsedToolCall = {
     id: tc.id,
@@ -274,6 +276,7 @@ async function executeToolCall(
   }).catch(() => { /* audit best-effort */ });
 
   try {
+    context.signal?.throwIfAborted();
     const result = await executeTool(tool, parsedCall, { ...context, numberOfTurns: 0 });
     return {
       tool_call_id: tc.id,
