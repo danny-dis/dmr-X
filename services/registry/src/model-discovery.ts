@@ -17,9 +17,9 @@ export interface DiscoveredModel {
   modality: string;
   contextWindow: number | null;
   maxOutputTokens: number | null;
-  inputCostPer1M: number;
-  outputCostPer1M: number;
-  costPerImage: number;
+  inputCostPer1M: number | null;
+  outputCostPer1M: number | null;
+  costPerImage: number | null;
   capabilities: string[];
   specializations: string[];
   /** If true, this model is only available via OAuth subscription auth (not API key) */
@@ -39,6 +39,8 @@ export interface ModelDiscoveryOptions {
   fetchImpl?: typeof fetch;
   /** Hard timeout in ms; default 5000 */
   timeoutMs?: number;
+  /** Activation must distinguish discovery failure from an empty success. */
+  throwOnError?: boolean;
   /**
    * Injected for tests; defaults to a 250ms TCP probe. Returns true when
    * the host:port is reachable (i.e. the local model server is actually
@@ -128,6 +130,7 @@ export async function discoverOpenAIModels(
   } = options;
 
   if (!baseUrl) {
+    if (options.throwOnError) throw new Error('Provider model discovery failed');
     logger.warn('discoverOpenAIModels called with empty baseUrl');
     return [];
   }
@@ -136,6 +139,7 @@ export async function discoverOpenAIModels(
   try {
     parsed = new URL(baseUrl);
   } catch {
+    if (options.throwOnError) throw new Error('Provider model discovery failed');
     logger.warn({ baseUrl }, 'discoverOpenAIModels called with invalid baseUrl');
     return [];
   }
@@ -144,6 +148,7 @@ export async function discoverOpenAIModels(
   // The real /v1/models fetch below would otherwise ECONNREFUSED on every
   // boot for any developer who hasn't started the local model stack.
   if (!(await isReachable(parsed))) {
+    if (options.throwOnError) throw new Error('Provider model discovery failed');
     logger.debug(
       { baseUrl, host: parsed.hostname, port: parsed.port },
       'Skipping model discovery: upstream port is not accepting connections',
@@ -170,6 +175,7 @@ export async function discoverOpenAIModels(
     });
 
     if (!response.ok) {
+      if (options.throwOnError) throw new Error('Provider model discovery failed');
       logger.warn(
         { baseUrl, status: response.status },
         'Model discovery returned non-OK status',
@@ -188,6 +194,7 @@ export async function discoverOpenAIModels(
       .map((m) => normalizeModel(m))
       .filter((m) => m.modelId.length > 0);
   } catch (error) {
+    if (options.throwOnError) throw new Error('Provider model discovery failed');
     logger.warn(
       { err: error, baseUrl },
       'Model discovery failed',
@@ -223,7 +230,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 /**
  * Map a raw model object into our normalized shape.
- * Conservative defaults: $0 cost, 'streaming' capability only,
+ * Conservative defaults: unknown cost, 'streaming' capability only,
  * modality 'llm' unless the payload hints otherwise.
  */
 /**
@@ -247,9 +254,9 @@ function normalizeModel(raw: Record<string, unknown>): DiscoveredModel {
       modality: 'llm',
       contextWindow: null,
       maxOutputTokens: null,
-      inputCostPer1M: 0,
-      outputCostPer1M: 0,
-      costPerImage: 0,
+      inputCostPer1M: null,
+      outputCostPer1M: null,
+      costPerImage: null,
       capabilities: [],
       specializations: [],
     };
@@ -288,24 +295,28 @@ function normalizeModel(raw: Record<string, unknown>): DiscoveredModel {
 /**
  * Read pricing when the provider publishes it (gitlawb exposes `pricing`,
  * OpenRouter exposes per-token strings). Values are normalised to cost per
- * 1M tokens. Returns zeros when nothing is published — never invents a price.
+ * 1M tokens. Missing or invalid prices stay unknown, not free.
  */
 function extractPricing(raw: Record<string, unknown>): {
-  inputPer1M: number;
-  outputPer1M: number;
-  perImage: number;
+  inputPer1M: number | null;
+  outputPer1M: number | null;
+  perImage: number | null;
 } {
   const src = (raw.pricing ?? raw.effective_pricing) as Record<string, unknown> | undefined;
   if (!src || typeof src !== 'object') {
-    return { inputPer1M: 0, outputPer1M: 0, perImage: 0 };
+    return { inputPer1M: null, outputPer1M: null, perImage: null };
   }
   // OpenRouter publishes per-token decimals as strings; per-1M variants are
   // already scaled. Detect which by field name rather than by magnitude.
-  const perToken = (v: unknown): number => {
+  const per1M = (v: unknown): number | null => {
+    if (typeof v !== 'number' && (typeof v !== 'string' || !v.trim())) return null;
     const n = numberOrNull(v);
-    return n === null ? 0 : n * 1_000_000;
+    return n !== null && n >= 0 ? n : null;
   };
-  const per1M = (v: unknown): number => numberOrNull(v) ?? 0;
+  const perToken = (v: unknown): number | null => {
+    const n = per1M(v);
+    return n === null ? null : per1M(n * 1_000_000);
+  };
 
   const input =
     src.input_per_1m !== undefined || src.prompt_per_1m !== undefined
@@ -316,15 +327,10 @@ function extractPricing(raw: Record<string, unknown>): {
       ? per1M(src.output_per_1m ?? src.completion_per_1m)
       : perToken(src.output ?? src.completion);
 
-  // Clamp negative values to 0. OpenRouter publishes a "-1" sentinel for its
-  // virtual routing models (openrouter/auto, openrouter/fusion, ...), and a
-  // negative cost poisons every cost-based scorer (meta-model rankers do
-  // `1 - totalCost*1000`, the pipeline scorer normalises `1 - cost/maxCost`),
-  // giving those models an infinite "cheapest" score over every real model.
   return {
-    inputPer1M: Number.isFinite(input) ? Math.max(0, input) : 0,
-    outputPer1M: Number.isFinite(output) ? Math.max(0, output) : 0,
-    perImage: numberOrNull(src.image ?? src.per_image) ?? 0,
+    inputPer1M: input,
+    outputPer1M: output,
+    perImage: per1M(src.image ?? src.per_image),
   };
 }
 

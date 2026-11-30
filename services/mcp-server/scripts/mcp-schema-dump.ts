@@ -1,5 +1,4 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 const t = new StreamableHTTPClientTransport(new URL(process.env.MCP_URL ?? 'http://127.0.0.1:47114/mcp'), {
   requestInit: { headers: { Authorization: `Bearer ${process.env.MCP_KEY ?? 'test-mcp-key'}` } },
 });

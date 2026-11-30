@@ -46,6 +46,9 @@ import { anthropicRoutes } from './routes/anthropic.routes.js';
 import { audioSeparationRoutes } from './routes/audio-separation.routes.js';
 import { audioRoutes } from './routes/audio.routes.js';
 import { chatRoutes } from './routes/chat.routes.js';
+import { responsesRoutes } from './routes/responses.routes.js';
+import { registerAgentTeamRoutes } from './routes/agent-team.routes.js';
+import { agentSessionSharingRoutes } from './routes/agent-session-sharing.routes.js';
 import { embeddingsRoutes } from './routes/embeddings.routes.js';
 import { imagesRoutes } from './routes/images.routes.js';
 import { modelsRoutes } from './routes/models.routes.js';
@@ -714,6 +717,7 @@ void (async () => {
 
 // Routes
    await server.register(chatRoutes, { prefix: '/v1' });
+   await server.register(responsesRoutes);
    await server.register(anthropicRoutes, { prefix: '/v1' });
    await server.register(geminiRoutes, { prefix: '/v1' });
    // Google-native Gemini paths (/v1beta/models/<model>:generateContent).
@@ -761,6 +765,8 @@ void (async () => {
     await server.register(registerSkillRoutes, { prefix: '/v1' });
     logger.info('Registering route: jobRoutes');
     await server.register(registerJobRoutes, { prefix: '/v1' });
+    await server.register(registerAgentTeamRoutes, { prefix: '/v1' });
+    await server.register(agentSessionSharingRoutes, { prefix: '/v1' });
     logger.info('Registering route: agentChatRoutes');
     await server.register(agentChatRoutes, { prefix: '/v1' });
     logger.info('Registering route: agentDispatchRoutes');

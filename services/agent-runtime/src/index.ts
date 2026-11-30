@@ -133,3 +133,13 @@ export {
   type CriterionVerdict,
   type AcceptanceVerification,
 } from './receptionist.js';
+
+export {
+  createSessionShare, listSessionShares, revokeSessionShare, getSharedSession,
+  isValidSessionShareId, type SharedSessionMessage, type SharedSessionView, type SessionShareGrant,
+} from './session-sharing.js';
+
+export {
+  agentTeamService, AgentTeamService, AgentTeamValidationError,
+  type AgentTeam, type AgentTeamMember, type AgentTeamStep, type CreateTeamJobInput,
+} from './agent-teams.js';

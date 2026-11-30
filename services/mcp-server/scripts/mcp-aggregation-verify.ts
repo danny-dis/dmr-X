@@ -9,8 +9,7 @@
  *   4. re-adding a DIFFERENT server hot-adds and its tool is callable
  * The dmrx-mcp PID is captured before and after and asserted unchanged.
  */
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 
@@ -89,12 +88,12 @@ async function main() {
   if (alphaPing) {
     const c = await connect();
     try {
-      const r: any = await c.callTool({ name: alphaPing, arguments: { args: { message: 'hello-agg' } } }, undefined, { timeout: 40000 });
+      const r: any = await c.callTool({ name: alphaPing, arguments: { args: { message: 'hello-agg' } } }, { timeout: 40000 });
       const txt = (r.content ?? []).map((p: any) => p.text ?? '').join('');
       rec('PROXY CALL executes upstream (echo_ping)', txt.includes('pong: hello-agg'), txt);
     } catch (e: any) { rec('PROXY CALL executes upstream (echo_ping)', false, e.message); }
     try {
-      const r: any = await c.callTool({ name: 'alpha__add_numbers', arguments: { args: { a: 17, b: 25 } } }, undefined, { timeout: 40000 });
+      const r: any = await c.callTool({ name: 'alpha__add_numbers', arguments: { args: { a: 17, b: 25 } } }, { timeout: 40000 });
       const txt = (r.content ?? []).map((p: any) => p.text ?? '').join('');
       rec('PROXY CALL computes upstream (add_numbers 17+25)', txt.includes('42'), txt);
     } catch (e: any) { rec('PROXY CALL computes upstream (add_numbers 17+25)', false, e.message); }
@@ -117,7 +116,7 @@ async function main() {
   if (bravoPing) {
     const c = await connect();
     try {
-      const r: any = await c.callTool({ name: bravoPing, arguments: { args: { message: 'second-server' } } }, undefined, { timeout: 40000 });
+      const r: any = await c.callTool({ name: bravoPing, arguments: { args: { message: 'second-server' } } }, { timeout: 40000 });
       const txt = (r.content ?? []).map((p: any) => p.text ?? '').join('');
       rec('HOT-READD: bravo tool is immediately callable', txt.includes('pong: second-server'), txt);
     } catch (e: any) { rec('HOT-READD: bravo tool is immediately callable', false, e.message); }

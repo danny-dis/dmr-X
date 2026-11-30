@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 
 import { canRunHostProcess } from '../../apps/gateway/src/lib/host-execution-policy.js';
@@ -18,11 +18,15 @@ describe('host execution policy', () => {
 });
 
 describe('managed-mode tool execution', () => {
-  it('denies direct execute_code and bash before reaching the host', async () => {
+  let handlers: typeof import('../../apps/gateway/src/routes/tools.routes.js');
+  beforeAll(async () => {
     vi.stubEnv('DMRX_LOCAL_MODE', 'false');
     vi.resetModules();
-    const { registerBuiltinToolHandlers, registerCodingToolHandlers, toolsRoutes } =
-      await import('../../apps/gateway/src/routes/tools.routes.js');
+    handlers = await import('../../apps/gateway/src/routes/tools.routes.js');
+  }, 120000);
+  afterAll(() => vi.unstubAllEnvs());
+  it('denies direct execute_code and bash before reaching the host', async () => {
+    const { registerBuiltinToolHandlers, registerCodingToolHandlers, toolsRoutes } = handlers;
     const server = Fastify();
     registerBuiltinToolHandlers();
     registerCodingToolHandlers();

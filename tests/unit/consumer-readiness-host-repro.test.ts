@@ -1,14 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 
 describe('managed host-tool HTTP repro', () => {
-  it('locates the first hanging boundary without executing a host command', async () => {
+  let routes: typeof import('../../apps/gateway/src/routes/tools.routes.js');
+  beforeAll(async () => {
     vi.stubEnv('DMRX_LOCAL_MODE', 'false');
     console.error('[dmrx-readiness-host] before reset');
     vi.resetModules();
     console.error('[dmrx-readiness-host] before routes import');
-    const routes = await import('../../apps/gateway/src/routes/tools.routes.js');
+    routes = await import('../../apps/gateway/src/routes/tools.routes.js');
     console.error('[dmrx-readiness-host] imported routes');
+  }, 120000);
+  afterAll(() => vi.unstubAllEnvs());
+  it('locates the first hanging boundary without executing a host command', async () => {
     const server = Fastify();
     try {
       routes.registerBuiltinToolHandlers();

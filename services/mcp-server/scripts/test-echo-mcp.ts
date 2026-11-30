@@ -1,8 +1,7 @@
 // Minimal stdio MCP server used to verify DMR-X aggregation + hot-reload.
 // Deterministic, no network. Registered via dmrx-mcp.config.json -> aggregation.servers.
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { Server, type ListToolsResult } from '@modelcontextprotocol/server';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 
 const TAG = process.env.ECHO_TAG ?? 'echo';
 
@@ -11,7 +10,7 @@ const server = new Server(
   { capabilities: { tools: {} } },
 );
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
+server.setRequestHandler('tools/list', async (): Promise<ListToolsResult> => ({
   tools: [
     {
       name: 'echo_ping',
@@ -37,7 +36,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
   ],
 }));
 
-server.setRequestHandler(CallToolRequestSchema, async (req) => {
+server.setRequestHandler('tools/call', async (req) => {
   const { name, arguments: args } = req.params;
   if (name === 'echo_ping') {
     return { content: [{ type: 'text', text: `pong: ${String(args?.message ?? '')}` }] };

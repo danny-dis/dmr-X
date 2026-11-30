@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle } from 'lucide-react';
+import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -12,6 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/primitives/Switch';
 import { Textarea } from '@/components/primitives/Textarea';
 import { useMcpTools } from '@/lib/queries/mcp';
+
+import { AGENT_STARTER_TEMPLATES } from './agent-templates';
 
 /**
  * Mirrors the server's `AgentDefinitionCreateSchema`.
@@ -81,12 +84,14 @@ export function AgentForm({
   onCancel: () => void;
 }) {
   const mcpTools = useMcpTools();
+  const [starterApplied, setStarterApplied] = useState(false);
 
   const {
     register,
     control,
     handleSubmit,
-    formState: { errors },
+    reset,
+    formState: { errors, isDirty },
   } = useForm<AgentFormValues>({
     resolver: zodResolver(AgentFormSchema),
     defaultValues: {
@@ -112,8 +117,27 @@ export function AgentForm({
     })),
   ];
 
+  const applyStarter = (values: Partial<AgentFormValues>) => {
+    if (pending) return;
+    if ((isDirty || starterApplied || defaultValues !== undefined) && !window.confirm('Replace this agent’s current values and unsaved edits with the selected starter?')) return;
+    reset({ name: '', humanName: '', description: '', systemPrompt: '', personality: '', preferredModel: '', category: '', modelTier: 'auto', visibility: 'private', allowedTools: [], planMode: false, historyCompaction: false, verifyOnStop: false, ...values });
+    setStarterApplied(true);
+  };
+
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      <Card>
+        <CardHeader><CardTitle>Start with a consultant template</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-fg-muted">Editable starting points, not deployed agents. Templates stay private and do not enable tools or submit the form.</p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <Button type="button" variant="secondary" disabled={pending} onClick={() => applyStarter({})}>Start blank</Button>
+            {AGENT_STARTER_TEMPLATES.map(template => (
+              <Button key={template.id} type="button" variant="secondary" disabled={pending} title={template.description} onClick={() => applyStarter(template.values)}>{template.label}</Button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>Identity</CardTitle>

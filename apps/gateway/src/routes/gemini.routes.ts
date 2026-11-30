@@ -1,5 +1,7 @@
 import { ValidationError, ProviderUnavailableError } from '@dmr-x/core';
 import type { Router } from '@dmr-x/router';
+import type { Message as TokenizerMessage } from '@dmr-x/tokenizers';
+import { tokenizerRegistry } from '@dmr-x/tokenizers';
 import { generateRequestId, logger } from '@dmr-x/utils';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -239,6 +241,49 @@ async function handleGenerateContent(
     return convertUnifiedResponseToGemini(response);
 }
 
+const GeminiCountTokensRequestSchema = z.union([
+  z.object({ generateContentRequest: GeminiGenerateContentRequestSchema }),
+  GeminiGenerateContentRequestSchema,
+]);
+
+async function handleCountTokens(
+  request: any,
+  opts: { model: string },
+): Promise<unknown> {
+  const parsed = GeminiCountTokensRequestSchema.safeParse(request.body);
+  if (!parsed.success) {
+    throw new ValidationError('Invalid Gemini countTokens request', {
+      errors: parsed.error.errors,
+    });
+  }
+
+  const generationRequest =
+    'generateContentRequest' in parsed.data
+      ? parsed.data.generateContentRequest
+      : parsed.data;
+
+  const requestId = generateRequestId();
+  const converted = convertGeminiRequestToUnified(generationRequest, {
+    requestId,
+    apiFormat: 'gemini',
+  });
+
+  const tokenizer = tokenizerRegistry.get(opts.model);
+  const messages = (converted.messages ?? []) as unknown as TokenizerMessage[];
+  const totalTokens = tokenizer.countMessageTokens(messages);
+
+  logger.debug(
+    { requestId, model: opts.model, totalTokens, tokenizer: tokenizer.family },
+    'Gemini countTokens estimated locally',
+  );
+
+  return {
+    totalTokens,
+    tokenizerUsed: tokenizer.family,
+    estimated: true,
+  };
+}
+
 export async function geminiRoutes(server: FastifyInstance): Promise<void> {
   // Encapsulated error handler: non-streaming failures on the DMR-X
   // `/gemini/generateContent` path are serialized in the Gemini wire format
@@ -304,6 +349,8 @@ export async function geminiNativeRoutes(server: FastifyInstance): Promise<void>
     const model = decodeURIComponent(segment.slice(0, sep));
     const action = segment.slice(sep + 1);
 
+    if (action === 'countTokens') return handleCountTokens(request, { model });
+
     if (action !== 'generateContent' && action !== 'streamGenerateContent') {
       // Gemini wire shape (`{ error: { code, message, status } }`), not the
       // gateway-wide shape — real SDKs read error.code / error.status.
@@ -311,7 +358,7 @@ export async function geminiNativeRoutes(server: FastifyInstance): Promise<void>
       return {
         error: {
           code: 404,
-          message: `Unsupported Gemini action "${action}". Supported: generateContent, streamGenerateContent.`,
+          message: `Unsupported Gemini action "${action}". Supported: generateContent, streamGenerateContent, countTokens.`,
           status: 'NOT_FOUND',
         },
       };

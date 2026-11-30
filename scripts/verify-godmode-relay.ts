@@ -8,10 +8,10 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { applyGodmodePatches } from '../services/server-manager/src/patch-godmode';
 
-const root = path.resolve(import.meta.dir, '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = path.resolve(process.argv[2] || path.join(root, '.dmrx-data/servers/g0dm0d3'));
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'dmrx-godmode-contract-'));
 const savedFetch = globalThis.fetch;
@@ -223,7 +223,8 @@ try {
       assert.equal(historyResponse.status, 200);
       await historyResponse.text();
       assert.deepEqual(requests[0].body.messages.at(-1), history.at(-1), 'actual HTTP route must preserve tool_call_id on tool-result messages');
-      assert.deepEqual(requests[0].body.messages.at(-2).tool_calls, history.at(-2)?.tool_calls);
+      const previousAssistant = history.at(-2);
+      assert.deepEqual(requests[0].body.messages.at(-2).tool_calls, previousAssistant && 'tool_calls' in previousAssistant ? previousAssistant.tool_calls : undefined);
       check(`actual vendor HTTP ${stream ? 'stream' : 'chat'} preserves tool-result identity`);
     }
     streamError = true;

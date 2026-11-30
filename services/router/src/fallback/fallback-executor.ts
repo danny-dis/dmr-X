@@ -10,6 +10,7 @@ import {
   isLLMRequest,
 } from '../inference-accounting.js';
 import { getMetaModel } from '../meta-models.js';
+import { credentialCooldownScope } from './credential-cooldown-policy.js';
 
 // Model error tracking: temporarily skip models that returned 404/410
 // TTL: a 404 "model not found" means the model was removed upstream and will
@@ -64,6 +65,14 @@ const providerErrorCache = new Map<string, { category: string; expiresAt: number
 export function resetModelErrorCache(): void {
   modelErrorCache.clear();
   providerErrorCache.clear();
+}
+
+export function resetProviderErrorCache(providerId: string): void {
+  providerErrorCache.delete(providerId);
+  const prefix = `${providerId}:`;
+  for (const key of modelErrorCache.keys()) {
+    if (key.startsWith(prefix)) modelErrorCache.delete(key);
+  }
 }
 
 export interface AdapterExecutor {
@@ -325,7 +334,9 @@ export function extractRetryAfterMs(error: unknown): number | null {
   return Number.isFinite(ms) && ms > 0 && ms <= maxRetryAfterMs ? ms : null;
 }
 
-function trackModelError(providerId: string, modelId: string, category: string, retryAfterMs: number | null = null): void {
+function trackModelError(providerId: string, modelId: string, category: string, retryAfterMs: number | null = null, error?: unknown): void {
+  const scope = credentialCooldownScope(error, category);
+  if (scope === 'none') return;
   const ttl = category === 'rate_limit' && retryAfterMs !== null && Number.isFinite(retryAfterMs) && retryAfterMs > 0
     ? retryAfterMs
     : MODEL_ERROR_TTL[category] || 5 * 60_000;
@@ -333,7 +344,7 @@ function trackModelError(providerId: string, modelId: string, category: string, 
   modelErrorCache.set(key, { category, expiresAt: Date.now() + ttl });
   logger.warn({ providerId, modelId, category, ttl }, 'Tracked model error — will skip for cooldown period');
 
-  if (PROVIDER_WIDE_CATEGORIES.has(category)) {
+  if (scope === 'provider' && PROVIDER_WIDE_CATEGORIES.has(category)) {
     providerErrorCache.set(providerId, { category, expiresAt: Date.now() + ttl });
     logger.warn({ providerId, category, ttl }, 'Tracked provider-wide error — skipping every model on this provider for the cooldown period');
   }
@@ -356,6 +367,7 @@ async function applyFailurePenalties(
   modelId: string,
   error: unknown,
 ): Promise<void> {
+  if (credentialCooldownScope(error, classifyError(error)) === 'none') return;
   // On 429, add penalty and record usage
   if (rls && isRateLimitError(error)) {
     rls.addPenalty(providerId, modelId);
@@ -647,49 +659,7 @@ export async function executeWithFallback(
     } else {
       logger.warn({ err: error, provider: plan.primary.providerId, requestId: options?.requestId }, 'Primary provider failed');
     }
-    // On 429, add penalty and record usage
-    if (rls && isRateLimitError(error)) {
-      rls.addPenalty(plan.primary.providerId, plan.primary.modelId);
-      // Escalating cooldown (2m -> 10m -> 1h -> 24h) so a repeatedly 429'd
-      // provider/model backs off progressively instead of being retried hot.
-      rls.recordRateLimitHit?.(plan.primary.providerId, plan.primary.modelId, extractRetryAfterMs(error) ?? undefined);
-      // Self-correcting limits: learn the real ceiling from the error message.
-      try {
-        rls.learnLimitFromError?.(plan.primary.providerId, plan.primary.modelId, error instanceof Error ? error : { message: String(error) });
-      } catch (learnErr) {
-        logger.warn({ err: learnErr, provider: plan.primary.providerId }, 'Failed to learn limit from error');
-      }
-      try {
-        await withinDeadline(async () => { await rls.recordUsage(plan.primary.providerId, plan.primary.modelId, 0); });
-      } catch (usageErr) {
-        if (globalDeadline && Date.now() >= globalDeadline) throw new ProviderUnavailableError(tried, globalTimeoutMs);
-        logger.warn({ err: usageErr, provider: plan.primary.providerId }, 'Failed to record rate limit usage');
-      }
-    }
-    // On 402 (Payment Required), apply 24h cooldown — model needs credit to work
-    if (rls && isPaymentRequiredError(error)) {
-      rls.setPaymentRequiredCooldown(plan.primary.providerId, plan.primary.modelId);
-      logger.warn(
-        { provider: plan.primary.providerId, modelId: plan.primary.modelId },
-        'Payment required (402) — applying 24h cooldown'
-      );
-    }
-    // On 403 (Forbidden), apply 24h cooldown — model is not accessible
-    if (rls && isForbiddenError(error) && !isInsufficientQuotaError(error)) {
-      rls.setModelForbiddenCooldown(plan.primary.providerId, plan.primary.modelId);
-      logger.warn(
-        { provider: plan.primary.providerId, modelId: plan.primary.modelId },
-        'Model forbidden (403) — applying 24h cooldown'
-      );
-    }
-    // On 529/530 (Provider Overloaded), apply 5-minute cooldown
-    if (rls && isProviderOverloadedError(error)) {
-      rls.setCooldown(plan.primary.providerId, plan.primary.modelId, 5 * 60_000);
-      logger.warn(
-        { provider: plan.primary.providerId, statusCode: error instanceof ProviderError ? error.statusCode : 'unknown' },
-        'Provider overloaded — applying 5-minute cooldown'
-      );
-    }
+    await withinDeadline(() => applyFailurePenalties(rls, plan.primary.providerId, plan.primary.modelId, error));
     }
   }
 
@@ -768,7 +738,7 @@ export async function executeWithFallback(
       (errorCategory === 'model_not_found' || errorCategory === 'auth_error' ||
       errorCategory === 'provider_overloaded' || errorCategory === 'error' ||
       errorCategory === 'rate_limit' || errorCategory === 'insufficient_quota')) {
-    trackModelError(plan.primary.providerId, plan.primary.modelId, errorCategory, retryAfterMs);
+    trackModelError(plan.primary.providerId, plan.primary.modelId, errorCategory, retryAfterMs, primaryErrorRaw);
   }
 
   // Try configured fallbacks first (from config.yaml), then built-in chain
@@ -852,7 +822,7 @@ export async function executeWithFallback(
         // (429 penalty + escalating cooldown, 402/403/529 cooldowns) — otherwise
         // it is re-selected hot on the next request.
         await withinDeadline(() => applyFailurePenalties(rls, step.provider.providerId, step.provider.modelId, error));
-        trackModelError(step.provider.providerId, step.provider.modelId, category, extractRetryAfterMs(error));
+        trackModelError(step.provider.providerId, step.provider.modelId, category, extractRetryAfterMs(error), error);
         recordTriedError(step.provider.providerId, error);
         throw error;
       })));
@@ -1023,7 +993,7 @@ export async function executeWithFallback(
       if (fallbackErrorCategory === 'model_not_found' || fallbackErrorCategory === 'auth_error' ||
           fallbackErrorCategory === 'provider_overloaded' || fallbackErrorCategory === 'error' ||
           fallbackErrorCategory === 'rate_limit') {
-        trackModelError(step.provider.providerId, step.provider.modelId, fallbackErrorCategory, extractRetryAfterMs(error));
+        trackModelError(step.provider.providerId, step.provider.modelId, fallbackErrorCategory, extractRetryAfterMs(error), error);
       }
     }
   }
@@ -1307,7 +1277,7 @@ export async function executeWithHedging(
   // is not a failure of the alternate — surface it instead of demoting it.
   if (isInferenceSettlementError(winner.error)) throw winner.error;
   await bounded(() => applyFailurePenalties(rls, hedgeStep.providerId, hedgeStep.modelId, winner.error));
-  trackModelError(hedgeStep.providerId, hedgeStep.modelId, classifyError(winner.error), extractRetryAfterMs(winner.error));
+  trackModelError(hedgeStep.providerId, hedgeStep.modelId, classifyError(winner.error), extractRetryAfterMs(winner.error), winner.error);
   return bounded(() => primaryAttempt.then((outcome) => {
     if (outcome.kind === 'primary') return outcome.response;
     // Primary ALSO failed — hand the whole thing to the sequential chain.

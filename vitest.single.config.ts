@@ -27,6 +27,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/unit/mcp-input-validator.test.ts'],
     pool: 'threads',
-    poolOptions: { threads: { maxThreads: 1 } },
+    maxWorkers: 1,
+    fileParallelism: false,
   },
 });

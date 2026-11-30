@@ -30,6 +30,11 @@ export class CohereAdapter extends BaseAdapter {
     return this.nextKey(this.configuredKey);
   }
 
+  private get authHeaders(): Record<string, string> {
+    const key = this.apiKey;
+    return key ? { Authorization: `Bearer ${key}` } : {};
+  }
+
   async initialize(config: ProviderConfig): Promise<void> {
     await super.initialize(config);
     this.configuredKey = (config.apiKey as string) || '';
@@ -38,11 +43,16 @@ export class CohereAdapter extends BaseAdapter {
     }
   }
 
+  setKeys(keys: string[]): void {
+    super.setKeys(keys);
+    this.configuredKey = this.config.apiKey ?? '';
+  }
+
   protected async checkHealth(): Promise<void> {
     const response = await this.fetchWithTimeout(
       'https://api.cohere.ai/v1/models',
       {
-        headers: { Authorization: `Bearer ${this.apiKey}` },
+        headers: { ...this.authHeaders },
         timeoutMs: 5000,
       }
     );
@@ -79,7 +89,7 @@ export class CohereAdapter extends BaseAdapter {
       }
 
       throw new Error(`Unsupported modality: ${request.modality}`);
-    }, request.model);
+    }, request.model, options);
   }
 
   private async executeRerank(request: UnifiedRequest, options?: ExecuteOptions): Promise<UnifiedResponse> {
@@ -91,7 +101,7 @@ export class CohereAdapter extends BaseAdapter {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.apiKey}`,
+          ...this.authHeaders,
         },
         body: JSON.stringify({
           model: request.model || 'rerank-english-v3.0',
@@ -100,6 +110,7 @@ export class CohereAdapter extends BaseAdapter {
           top_n: request.top_n,
         }),
         timeoutMs: options?.timeoutMs ?? 10000,
+        signal: options?.signal,
       }
     );
 
@@ -135,7 +146,7 @@ export class CohereAdapter extends BaseAdapter {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.apiKey}`,
+          ...this.authHeaders,
         },
         body: JSON.stringify({
           model: request.model || 'embed-english-v3.0',
@@ -144,6 +155,7 @@ export class CohereAdapter extends BaseAdapter {
           embedding_types: ['float'],
         }),
         timeoutMs: options?.timeoutMs ?? 10000,
+        signal: options?.signal,
       }
     );
 
@@ -187,9 +199,10 @@ export class CohereAdapter extends BaseAdapter {
     const response = await this.withKeyRotation(
       () => this.fetchCohereStreamResponse(request, options),
       request.model,
+      options,
     );
 
-    const reader = response.body?.getReader();
+    const reader = this.boundCredentialStream(response).body?.getReader();
     if (!reader) {
       throw new ProviderError('Cohere chat: no response body for stream', this.providerId, 502);
     }
@@ -280,7 +293,10 @@ export class CohereAdapter extends BaseAdapter {
           if (measured) usage = measured;
         }
       }
+    } catch (error) {
+      throw this.streamCredentialFailure(error, response);
     } finally {
+      try { await reader.cancel(); } catch { /* Preserve the dispatch failure during cleanup. */ }
       reader.releaseLock();
     }
 
@@ -319,7 +335,7 @@ export class CohereAdapter extends BaseAdapter {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
-        Authorization: `Bearer ${this.apiKey}`,
+        ...this.authHeaders,
       },
       body: JSON.stringify(body),
       timeoutMs: options?.timeoutMs ?? 120000,
@@ -425,7 +441,7 @@ export class CohereAdapter extends BaseAdapter {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.apiKey}`,
+        ...this.authHeaders,
       },
       body: JSON.stringify(body),
       timeoutMs: options?.timeoutMs ?? 120000,

@@ -171,16 +171,26 @@ export class AgentRuntimeService {
 
   /** Wake a paused/stopped hosted instance. */
   async wakeInstance(instanceId: string, tenantId: string): Promise<AgentInstance | null> {
-    const current = await agentRegistryService.getInstance(instanceId);
+    let current = await agentRegistryService.getInstance(instanceId);
     if (!current || current.tenantId !== tenantId) return null;
     if (current.lifecycleState === 'retired') return null;
-    if (current.lifecycleState === 'ready' && current.status === 'paused') {
-      return agentRegistryService.setInstanceStatus(instanceId, tenantId, 'active');
+    // An explicit wake renews the idle lease, never the original absolute TTL.
+    if (current.runtimeMode === 'ephemeral') {
+      const createdAt = Date.parse(current.createdAt);
+      const { maxTtlMs } = current.lifecyclePolicy;
+      if (maxTtlMs != null && Number.isFinite(createdAt) && Date.now() - createdAt >= maxTtlMs) return null;
     }
+    if (!['ready', 'stopped', 'paused'].includes(current.lifecycleState)) return current;
     if (current.lifecycleState === 'stopped' || current.lifecycleState === 'paused') {
-      return agentRegistryService.transitionInstanceLifecycle(instanceId, tenantId, 'ready');
+      current = await agentRegistryService.transitionInstanceLifecycle(instanceId, tenantId, 'ready');
+      if (!current) return null;
     }
-    return current;
+    if (current.status === 'paused') {
+      current = await agentRegistryService.setInstanceStatus(instanceId, tenantId, 'active');
+      if (!current) return null;
+    }
+    if (current.lifecycleState !== 'ready' || current.status !== 'active') return null;
+    return agentRegistryService.renewInstanceIdleLease(instanceId, tenantId);
   }
 
   /** Park an instance. Its identity and sessions remain durable in SQLite. */
