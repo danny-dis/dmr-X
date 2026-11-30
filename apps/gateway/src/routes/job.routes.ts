@@ -15,6 +15,7 @@ import { planJob } from '../lib/job-runner.js';
 import { jobQueue } from '../lib/job-queue.js';
 import { subscribeToJobEvents, type JobEvent } from '@dmr-x/agent-runtime';
 import { writeSSE } from '../lib/sse.js';
+import { registerAgentTeamRoutes } from './agent-team.routes.js';
 
 // ---------------------------------------------------------------------------
 // Job intake routes
@@ -81,6 +82,7 @@ const AssignTaskBodySchema = z.object({
 // ---------------------------------------------------------------------------
 
 export function registerJobRoutes(server: FastifyInstance): void {
+  registerAgentTeamRoutes(server);
   // ── Create job ────────────────────────────────────────────────────────
   server.post('/jobs', {
     preHandler: [agentPermissions.create()],
