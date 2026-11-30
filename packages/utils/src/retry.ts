@@ -1,4 +1,5 @@
 import { isConnectionError } from './error-classifiers.js';
+import { retryDelay } from './retry-delay.js';
 
 export interface BackoffStrategy {
   initialInterval: number;
@@ -38,6 +39,10 @@ export interface RetryOptions {
   retryableErrors?: (error: unknown) => boolean;
   /** If set, use the structured config instead of the flat options. */
   config?: RetryConfig;
+  signal?: AbortSignal;
+  deadline?: number;
+  now?: () => number;
+  random?: () => number;
 }
 
 const DEFAULT_OPTIONS: RetryOptions = {
@@ -114,6 +119,9 @@ export async function withRetry<T>(
   options: Partial<RetryOptions> = {},
 ): Promise<T> {
   const opts = { ...DEFAULT_OPTIONS, ...options };
+  const now = opts.now ?? Date.now;
+  const random = opts.random ?? Math.random;
+  opts.signal?.throwIfAborted();
   let lastError: unknown;
 
   // If using structured config mode
@@ -137,13 +145,19 @@ export async function withRetry<T>(
       ? Math.max(1, backoff.maxAttempts)
       : curveAttempts;
 
-  const startTime = Date.now();
+  const startTime = now();
+  const deadline = Math.min(opts.deadline ?? Infinity,
+    backoff ? startTime + backoff.maxElapsedTime : Infinity);
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    opts.signal?.throwIfAborted();
+    if (now() >= deadline) throw lastError ?? new DOMException('Retry deadline exceeded', 'TimeoutError');
     try {
       return await fn();
     } catch (error) {
       lastError = error;
+      opts.signal?.throwIfAborted();
+      if (attempt === maxAttempts) throw error;
 
       // Permanent errors are never retried
       if (error instanceof PermanentError) {
@@ -166,7 +180,7 @@ export async function withRetry<T>(
 
       // Check max elapsed time for backoff config
       if (backoff) {
-        const elapsed = Date.now() - startTime;
+        const elapsed = now() - startTime;
         if (elapsed >= backoff.maxElapsedTime) {
           throw error;
         }
@@ -198,8 +212,11 @@ export async function withRetry<T>(
       }
 
       // Add jitter (0-25% of delay)
-      const jitter = delay * 0.25 * Math.random();
-      await new Promise((resolve) => setTimeout(resolve, delay + jitter));
+      const jitter = delay * 0.25 * random();
+      const remaining = deadline - now();
+      if (remaining <= 0) throw error;
+      await retryDelay(Math.min(delay + jitter, remaining), opts.signal);
+      if (now() >= deadline) throw error;
     }
   }
   throw lastError;

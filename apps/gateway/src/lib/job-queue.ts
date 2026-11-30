@@ -1,5 +1,6 @@
 import { jobStore } from '@dmr-x/agent-runtime';
 import { logger } from '@dmr-x/utils';
+import { getDb } from '@dmr-x/db';
 
 import { createTaskExecutor, driveJob } from './job-runner.js';
 
@@ -11,10 +12,9 @@ import { createTaskExecutor, driveJob } from './job-runner.js';
 // work orphaned mid-task. So POST /jobs/:id/run enqueues and returns
 // immediately; callers poll GET /jobs/:id.
 //
-// In-process and unpersisted by design: the queue is a schedule, not a record.
-// The record is the job's own status in SQLite, which is why an interrupted
-// run can be recovered on startup by re-queueing jobs still marked running
-// (see recoverInterruptedJobs). Moving to multiple gateway processes would
+// Execution is in-process; acknowledged run intent is persisted before returning
+// acceptance so even an intake job waiting for a slot survives a restart.
+// The job's status remains the execution record. Multiple gateway processes would
 // need a real broker, or two of them would drive the same job at once.
 // ---------------------------------------------------------------------------
 
@@ -24,6 +24,15 @@ import { createTaskExecutor, driveJob } from './job-runner.js';
  * number mostly starves inbound HTTP.
  */
 const DEFAULT_CONCURRENCY = 2;
+
+function queueDb(): ReturnType<typeof getDb> {
+  const db = getDb();
+  db.exec(`CREATE TABLE IF NOT EXISTS job_queue_intents (
+    tenant_id TEXT NOT NULL, job_id TEXT NOT NULL, enqueued_at INTEGER NOT NULL,
+    PRIMARY KEY (tenant_id, job_id)
+  )`);
+  return db;
+}
 
 interface QueueEntry {
   tenantId: string;
@@ -44,6 +53,8 @@ export interface JobQueueStats {
   concurrency: number;
   activeJobIds: string[];
 }
+
+export class JobQueueRefusalError extends Error {}
 
 class JobQueue {
   private readonly pending: QueueEntry[] = [];
@@ -75,7 +86,14 @@ class JobQueue {
       return { accepted: false, position: existing + 1, reason: 'job is already queued' };
     }
 
-    this.pending.push({ tenantId, jobId, enqueuedAt: Date.now() });
+    const enqueuedAt = Date.now();
+    try {
+      queueDb().prepare('INSERT OR REPLACE INTO job_queue_intents (tenant_id, job_id, enqueued_at) VALUES (?, ?, ?)').run(tenantId, jobId, enqueuedAt);
+    } catch (error) {
+      logger.error({ err: error, jobId }, 'job-queue: could not persist run intent');
+      return { accepted: false, position: -1, reason: 'job could not be durably queued' };
+    }
+    this.pending.push({ tenantId, jobId, enqueuedAt });
     // Read the position before draining: drain's synchronous prologue may pull
     // this very entry off the queue, which would report a waiting job as 0.
     const position = this.pending.length;
@@ -85,10 +103,42 @@ class JobQueue {
     return { accepted: true, position };
   }
 
+  /** The factory must persist its job/tasks and call persist within one transaction. */
+  materializeAndEnqueue<T extends { job: { id: string } }>(
+    tenantId: string,
+    materialize: (persist: (jobId: string) => void) => T | null,
+  ): { result: T; enqueued: EnqueueResult } | null {
+    if (this.stopped) throw new JobQueueRefusalError('queue is shutting down');
+    let entry: QueueEntry | undefined;
+    const result = materialize((jobId) => {
+      if (entry) throw new JobQueueRefusalError('one run intent is required per job');
+      if (this.active.has(jobId) || this.pending.some(item => item.jobId === jobId)) {
+        throw new JobQueueRefusalError('job is already queued or running');
+      }
+      const enqueuedAt = Date.now();
+      try {
+        queueDb().prepare('INSERT INTO job_queue_intents (tenant_id, job_id, enqueued_at) VALUES (?, ?, ?)').run(tenantId, jobId, enqueuedAt);
+      } catch (error) {
+        logger.error({ err: error, jobId }, 'job-queue: could not persist run intent');
+        throw new JobQueueRefusalError('job could not be durably queued');
+      }
+      entry = { tenantId, jobId, enqueuedAt };
+    });
+    if (!result) return null;
+    if (!entry || entry.jobId !== result.job.id) throw new JobQueueRefusalError('job factory did not persist its run intent');
+    // The factory's transaction has committed. Never execute a task before this point.
+    this.pending.push(entry);
+    const enqueued = { accepted: true, position: this.pending.length };
+    void this.drain();
+    return { result, enqueued };
+  }
+
   /** Remove a job that has not started yet. Returns true if it was waiting. */
   dequeue(jobId: string): boolean {
     const index = this.pending.findIndex((e) => e.jobId === jobId);
     if (index === -1) return false;
+    const entry = this.pending[index];
+    queueDb().prepare('DELETE FROM job_queue_intents WHERE tenant_id = ? AND job_id = ?').run(entry.tenantId, jobId);
     this.pending.splice(index, 1);
     return true;
   }
@@ -124,7 +174,12 @@ class JobQueue {
     for (const tenantId of tenantIds) {
       let jobs: ReturnType<typeof jobStore.listJobs>;
       try {
+        const intents = queueDb().prepare('SELECT job_id FROM job_queue_intents WHERE tenant_id = ? ORDER BY enqueued_at, job_id').all(tenantId) as Array<{ job_id: string }>;
+        const acknowledged = intents.map(({ job_id }) => jobStore.getJob(tenantId, job_id))
+          .filter((job): job is NonNullable<ReturnType<typeof jobStore.getJob>> => !!job && !['delivered', 'failed', 'cancelled'].includes(job.status))
+          .filter(job => job.status !== 'blocked' || this.hasRetryableTask(tenantId, job.id));
         jobs = [
+          ...acknowledged,
           ...jobStore.listJobs(tenantId, { status: 'running' }),
           ...jobStore.listJobs(tenantId, { status: 'blocked' }).filter((job) =>
             this.hasRetryableTask(tenantId, job.id),
@@ -136,8 +191,7 @@ class JobQueue {
       }
       for (const job of jobs) {
         if (this.isQueued(job.id)) continue;
-        this.enqueue(tenantId, job.id);
-        recovered++;
+        if (this.enqueue(tenantId, job.id).accepted) recovered++;
       }
     }
     if (recovered > 0) {
@@ -222,6 +276,15 @@ class JobQueue {
       // the queue would be worse than a noisy log, so this stays.
       logger.error({ err: error, jobId: entry.jobId }, 'job-queue: job threw unexpectedly');
     } finally {
+      // Keep nonterminal intent on unexpected failure or interrupted shutdown.
+      try {
+        const job = jobStore.getJob(entry.tenantId, entry.jobId);
+        if (!job || ['delivered', 'failed', 'cancelled'].includes(job.status)) {
+          queueDb().prepare('DELETE FROM job_queue_intents WHERE tenant_id = ? AND job_id = ?').run(entry.tenantId, entry.jobId);
+        }
+      } catch (error) {
+        logger.error({ err: error, jobId: entry.jobId }, 'job-queue: could not finalize run intent');
+      }
       this.active.delete(entry.jobId);
       // A finished job frees a slot; pull the next one in.
       void this.drain();

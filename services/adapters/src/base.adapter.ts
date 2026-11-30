@@ -1,5 +1,7 @@
 import type { Modality, UnifiedRequest, UnifiedResponse, StreamChunk } from '@dmr-x/core';
-import { ProviderError } from '@dmr-x/core';
+import { attachCredentialPoolFailure, ProviderError } from '@dmr-x/core';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { boundCredentialResponse } from './credential-stream.js';
 import {
   logger,
   DefaultHttpHooks,
@@ -59,6 +61,18 @@ const tracer = trace.getTracer('dmr-x-gateway', '0.4.0');
  */
 const RETRYABLE_PROVIDER_STATUSES = new Set([408, 425, 500, 502, 503, 504]);
 
+interface CredentialBudget {
+  deadline?: number;
+  signal?: AbortSignal;
+  cancel?: () => void;
+}
+
+interface CredentialResponseContext {
+  budget: CredentialBudget;
+  poolSize: number;
+  statuses: readonly number[];
+}
+
 export abstract class BaseAdapter implements ProviderAdapter {
   abstract readonly providerId: string;
   abstract readonly supportedModalities: Modality[];
@@ -105,9 +119,15 @@ export abstract class BaseAdapter implements ProviderAdapter {
    * priority first. Populated by `setKeys()`; empty for single-key providers.
    */
   protected keyPool: string[] = [];
+  private keyPoolReplaced = false;
+  private rateLimitTrackingEnabled = false;
+  private readonly credentialResponses = new WeakMap<Response, CredentialResponseContext>();
 
   async initialize(config: ProviderConfig): Promise<void> {
     this.config = config;
+    this.keyPool = [];
+    this.keyPoolReplaced = false;
+    keyRotationService.registerKeys(this.providerId, config.apiKey ? [config.apiKey] : []);
     this.initialized = true;
     // Auto-enable rate limit tracking for adapters with API keys
     if (config.apiKey) {
@@ -129,46 +149,32 @@ export abstract class BaseAdapter implements ProviderAdapter {
    */
   setKeys(keys: string[]): void {
     const deduped = [...new Set(keys.filter(Boolean))];
-    if (deduped.length === 0) return;
     this.keyPool = deduped;
+    this.keyPoolReplaced = true;
     keyRotationService.registerKeys(this.providerId, deduped);
-    this.config = { ...this.config, apiKey: deduped[0] };
-    if (deduped.length > 1) this.enableRateLimitTracking();
+    this.config = { ...this.config, apiKey: deduped[0] ?? '', accessToken: undefined };
+    if (deduped.length > 0) this.enableRateLimitTracking();
   }
 
-  /**
-   * When set, `nextKey` returns this pool index instead of consulting
-   * rotation. Used by `withKeyRotation` to walk the pool deterministically —
-   * quota-aware rotation scores by remaining quota and would happily return
-   * the key that just failed, burning every retry on one credential.
-   */
-  private pinnedKeyIndex?: number;
-
-  /**
-   * Model id for the in-flight `withKeyRotation` dispatch, so quota-aware
-   * rotation can consult per-model quota even when call sites resolve keys
-   * through the arg-less `apiKey` getter (e.g. Cohere). Saved/restored around
-   * the rotation loop so nested dispatches do not leak it.
-   */
-  private rotationModelId?: string;
+  protected readonly credentialContext = new AsyncLocalStorage<Readonly<{
+    key: string;
+    budget: CredentialBudget;
+    observation: { sent: boolean };
+  }>>();
 
   /**
    * The credential to use for the next outbound request.
    *
-   * With no pool (or a pool of one) this returns `fallback` unchanged, so
-   * single-key adapters behave exactly as before — importantly it does NOT
-   * consult the rotation service in that case, which would hand back an
-   * unrelated ambient env var and shadow the vault credential.
-   *
-   * `modelId` selects per-model quota when known; when omitted, the model of
-   * the enclosing `withKeyRotation` dispatch (if any) is used.
+   * Pooled dispatches reuse their immutable attempt credential. Outside a
+   * dispatch, single-key adapters keep their fallback and multi-key picks
+   * are restricted to the configured pool. No ambient key can replace it.
    */
   protected nextKey(fallback: string, modelId?: string): string {
-    if (this.keyPool.length <= 1) return fallback;
-    if (this.pinnedKeyIndex !== undefined) {
-      return this.keyPool[this.pinnedKeyIndex % this.keyPool.length];
-    }
-    return keyRotationService.getNextKey(this.providerId, modelId ?? this.rotationModelId) ?? fallback;
+    const attempt = this.credentialContext.getStore();
+    if (attempt) return attempt.key;
+    if (this.keyPool.length <= 1) return this.keyPoolReplaced ? this.keyPool[0] ?? '' : fallback;
+    const selected = keyRotationService.getNextKey(this.providerId, modelId);
+    return selected && this.keyPool.includes(selected) ? selected : this.keyPool[0];
   }
 
   /**
@@ -179,17 +185,7 @@ export abstract class BaseAdapter implements ProviderAdapter {
    */
   protected static readonly KEY_SCOPED_STATUSES: ReadonlySet<number> = new Set([401, 402, 403, 404, 429]);
 
-  /**
-   * Subset of KEY_SCOPED_STATUSES that indicates a CREDENTIAL problem rather
-   * than a quota or routing one.
-   *
-   * When two distinct keys both report one of these, the failure is
-   * provider-wide (revoked account / rejected credential) and rotating through
-   * the rest of the pool only burns the caller's timeout — so rotation stops.
-   * 429 is excluded on purpose: it is a genuine per-key quota signal and must
-   * keep failing over. 404 is excluded too — the model may legitimately exist
-   * on a different account in the pool.
-   */
+  /** Auth failures are account-scoped, never proof that sibling accounts failed. */
   protected static readonly AUTH_STATUSES: ReadonlySet<number> = new Set([401, 403]);
 
   /**
@@ -202,73 +198,106 @@ export abstract class BaseAdapter implements ProviderAdapter {
    * sibling. With a pool of five where two are spent, that is a ~40% error
    * rate on traffic the pool could have served.
    *
-   * With no pool this is a single call and adds nothing.
+   * With no pool this is one attempt, including failure evidence.
    */
-  protected async withKeyRotation<T>(operation: () => Promise<T>, modelId?: string): Promise<T> {
-    const attempts = Math.max(1, this.keyPool.length);
-    if (attempts === 1) return operation();
+  protected async withKeyRotation<T>(
+    operation: () => Promise<T>, modelId?: string, options?: ExecuteOptions,
+  ): Promise<T> {
+    return this.withCredentialPool(this.keyPool, this.config.apiKey || '', operation, modelId, options);
+  }
 
-    let lastError: unknown;
-    // Count of DISTINCT keys rejected with an auth status (401/403). Two such
-    // failures mean the credential problem is provider-wide, not key-scoped —
-    // see the short-circuit below.
-    let authFailures = 0;
-    const prevModelId = this.rotationModelId;
-    this.rotationModelId = modelId;
-    try {
-      for (let i = 0; i < attempts; i++) {
-        // First attempt uses normal quota-aware rotation; retries walk the pool.
-        this.pinnedKeyIndex = i === 0 ? undefined : i;
-        try {
-          return await operation();
-        } catch (error) {
-          lastError = error;
-          const status = (error as { statusCode?: number })?.statusCode;
-
-          // Provider-wide auth failure short-circuit.
-          //
-          // 401/403 sit in KEY_SCOPED_STATUSES because ONE revoked key should
-          // fail over to the next. But when the whole account is revoked or the
-          // provider is rejecting the credential outright, EVERY key returns the
-          // same status and rotating is pure latency: each attempt also carries
-          // its own nested HTTP backoff, so a large pool consumes the caller's
-          // entire timeout and the client sees a hang instead of the auth error.
-          // (Observed: `tokenrouter` 403 on every model across a 7-key pool ->
-          // /v1/chat/completions hung ~57s and returned nothing.)
-          //
-          // Once a SECOND distinct key reports an auth status, stop and surface
-          // the error so the router can fail over to another PROVIDER promptly.
-          // 429 is deliberately excluded — that is a real per-key quota signal
-          // and must keep walking the pool.
-          if (status && BaseAdapter.AUTH_STATUSES.has(status)) {
-            authFailures++;
-            if (authFailures >= 2) {
-              logger.warn(
-                { providerId: this.providerId, status, keysTried: i + 1, of: attempts },
-                'Provider-wide auth failure — abandoning key rotation so the router can fail over',
-              );
-              throw error;
-            }
-          }
-
-          if (
-            i === attempts - 1 ||
-            !status ||
-            !BaseAdapter.KEY_SCOPED_STATUSES.has(status)
-          ) {
-            throw error;
-          }
-          logger.warn(
-            { providerId: this.providerId, status, attempt: i + 1, of: attempts },
-            'Key-scoped failure — retrying on the next key in the pool',
-          );
-        }
+  /** Snapshot credentials once; each attempt keeps its identity across async hooks. */
+  protected async withCredentialPool<T>(
+    keys: readonly string[], fallback: string, operation: (key: string) => Promise<T>,
+    modelId?: string, options?: ExecuteOptions,
+  ): Promise<T> {
+    const pool = [...new Set(keys.filter(Boolean))];
+    if (!pool.length) pool.push(fallback);
+    const selected = pool.length > 1 ? keyRotationService.getNextKey(this.providerId, modelId) : pool[0];
+    const start = Math.max(0, pool.indexOf(selected ?? ''));
+    const cancellation = new AbortController();
+    const budget: CredentialBudget = {
+      deadline: options?.timeoutMs === undefined ? undefined : Date.now() + options.timeoutMs,
+      signal: options?.signal ? AbortSignal.any([options.signal, cancellation.signal]) : cancellation.signal,
+      cancel: () => cancellation.abort(),
+    };
+    const statuses: number[] = [];
+    for (let i = 0; i < pool.length; i++) {
+      try {
+        this.assertCredentialBudget(budget);
+      } catch (error) {
+        throw attachCredentialPoolFailure(error, pool.length, statuses);
       }
-    } finally {
-      this.pinnedKeyIndex = undefined;
-      this.rotationModelId = prevModelId;
+      const key = pool[(start + i) % pool.length];
+      const attempt = Object.freeze({ key, budget, observation: { sent: false } });
+      try {
+        const result = await this.credentialContext.run(attempt,
+          () => this.withCredentialBudget(() => operation(key), budget));
+        if (result instanceof Response) {
+          this.credentialResponses.set(result, { budget, poolSize: pool.length, statuses: [...statuses] });
+        }
+        return result;
+      } catch (error) {
+        const status = (error as { statusCode?: number })?.statusCode;
+        if (attempt.observation.sent) statuses.push(typeof status === 'number' ? status : 0);
+        if (i === pool.length - 1 || !status || !BaseAdapter.KEY_SCOPED_STATUSES.has(status)) {
+          throw attachCredentialPoolFailure(error, pool.length, statuses);
+        }
+        logger.warn(
+          { providerId: this.providerId, status, attempt: i + 1, of: pool.length },
+          'Key-scoped failure — retrying on the next distinct credential',
+        );
+      }
     }
-    throw lastError;
+    throw new Error('Credential traversal ended without a result');
+  }
+
+  private assertCredentialBudget(budget: CredentialBudget): void {
+    if (budget.signal?.aborted || (budget.deadline !== undefined && Date.now() >= budget.deadline)) {
+      throw new ProviderError(`${this.providerId}: Request timed out or cancelled`, this.providerId, 504);
+    }
+  }
+
+  protected boundCredentialStream(response: Response): Response {
+    const attempt = this.credentialResponses.get(response);
+    if (!attempt) return response;
+    return boundCredentialResponse(response, attempt.budget, () => this.streamCredentialFailure(
+      new ProviderError(`${this.providerId}: Request timed out or cancelled`, this.providerId, 504), response,
+    ) as Error);
+  }
+
+  protected streamCredentialFailure(error: unknown, response: Response): unknown {
+    const attempt = this.credentialResponses.get(response);
+    if (!attempt) return error;
+    const status = (error as { statusCode?: number })?.statusCode;
+    return attachCredentialPoolFailure(error, attempt.poolSize,
+      [...attempt.statuses, typeof status === 'number' ? status : 0]);
+  }
+
+  /** Bound hooks, body parsing and nested retry sleeps, not only fetch. */
+  private async withCredentialBudget<T>(operation: () => Promise<T>, budget: CredentialBudget): Promise<T> {
+    const pending = operation();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    try {
+      return await Promise.race([pending, new Promise<never>((_, reject) => {
+        const expired = () => {
+          reject(new ProviderError(
+            `${this.providerId}: Request timed out or cancelled`, this.providerId, 504,
+          ));
+          budget.cancel?.();
+        };
+        if (budget.signal?.aborted) return expired();
+        if (budget.deadline !== undefined) {
+          timer = setTimeout(expired, Math.max(0, budget.deadline - Date.now()));
+        }
+        onAbort = expired;
+        budget.signal?.addEventListener('abort', onAbort, { once: true });
+      })]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      if (onAbort) budget.signal?.removeEventListener('abort', onAbort);
+    }
   }
 
   async healthCheck(): Promise<HealthStatus> {
@@ -379,14 +408,13 @@ export abstract class BaseAdapter implements ProviderAdapter {
    * The rotation loop serves retries from sibling keys, but the hooks below
    * used to record `config.apiKey` (the init/first key) for every request, so
    * per-key quota silently accumulated on one credential while others looked
-   * idle. During a pinned retry this resolves to the retry's key; otherwise
-   * to the configured key. Subclasses whose credential lives outside
+   * idle. During a dispatch this resolves to its async-local attempt key;
+   * otherwise to the configured key. Subclasses whose credential lives outside
    * `config.apiKey` (e.g. GenericOpenAI's own `apiKey` field) override this.
    */
   protected getTrackingKeyId(): string {
-    if (this.keyPool.length > 1 && this.pinnedKeyIndex !== undefined) {
-      return this.keyPool[this.pinnedKeyIndex % this.keyPool.length];
-    }
+    const attempt = this.credentialContext.getStore();
+    if (attempt) return attempt.key;
     return (this.config.apiKey as string) || '';
   }
 
@@ -396,10 +424,12 @@ export abstract class BaseAdapter implements ProviderAdapter {
    * them for smart key rotation and quota-aware routing.
    */
   enableRateLimitTracking(): void {
+    if (this.rateLimitTrackingEnabled) return;
     if (!supportsRateLimitHeaders(this.providerId)) {
       logger.debug({ providerId: this.providerId }, 'Provider does not support rate limit headers');
       return;
     }
+    this.rateLimitTrackingEnabled = true;
 
     this.hooks.registerAfterSuccess(async (ctx, response) => {
       // Only track for API key requests (not OAuth tokens)
@@ -489,7 +519,19 @@ export abstract class BaseAdapter implements ProviderAdapter {
     url: string,
     options: RequestInit & { timeoutMs?: number } = {},
   ): Promise<Response> {
-    const { timeoutMs = 30000, signal: externalSignal, ...fetchOptions } = options;
+    const { timeoutMs: requestedTimeoutMs = 30000, signal: suppliedSignal, ...fetchOptions } = options;
+    const attempt = this.credentialContext.getStore();
+    const budget = attempt?.budget;
+    if (budget) {
+      budget.deadline ??= Date.now() + requestedTimeoutMs;
+      budget.signal ??= suppliedSignal ?? undefined;
+      this.assertCredentialBudget(budget);
+    }
+    const externalSignal = suppliedSignal && budget?.signal
+      ? AbortSignal.any([suppliedSignal, budget.signal]) : suppliedSignal ?? budget?.signal;
+    const timeoutMs = budget?.deadline === undefined ? requestedTimeoutMs
+      : Math.min(requestedTimeoutMs, Math.max(0, budget.deadline - Date.now()));
+    const requestDeadline = Date.now() + timeoutMs;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -558,7 +600,18 @@ export abstract class BaseAdapter implements ProviderAdapter {
           };
           request = await this.hooks.executeBeforeRequest(hookCtx, request);
 
+          if (budget) this.assertCredentialBudget(budget);
+          if (controller.signal.aborted) {
+            throw new ClientTimeoutError(`${this.providerId}: Request timed out or cancelled`);
+          }
+
+          if (attempt) attempt.observation.sent = true;
           let response = await fetch(request);
+          response = boundCredentialResponse(response, {
+            deadline: requestDeadline,
+            signal: externalSignal ? AbortSignal.any([externalSignal, controller.signal]) : controller.signal,
+          }, () => new ProviderError(`${this.providerId}: Request timed out or cancelled`, this.providerId, 504),
+          () => controller.abort());
 
           span.setAttribute('http.status_code', response.status);
 
@@ -604,6 +657,7 @@ export abstract class BaseAdapter implements ProviderAdapter {
 
           return response;
         } catch (error) {
+          controller.abort();
           if (!(error instanceof HttpError)) {
             // HttpError is already recorded + status set above. Record + status
             // transport errors so the trace shows them distinctly.
@@ -672,6 +726,9 @@ export abstract class BaseAdapter implements ProviderAdapter {
       return this.rawFetch(url, options);
     }
 
+    const budget = this.credentialContext.getStore()?.budget;
+    const signal = options.signal && budget?.signal
+      ? AbortSignal.any([options.signal, budget.signal]) : options.signal ?? budget?.signal;
     let attempt = 0;
     // Track the original typed HttpError so we can restore it when retries
     // are exhausted (instead of surfacing a generic TemporaryError).
@@ -725,6 +782,8 @@ export abstract class BaseAdapter implements ProviderAdapter {
         },
         {
           config: this.retryConfig,
+          signal: signal ?? undefined,
+          deadline: budget?.deadline ?? Date.now() + (options.timeoutMs ?? 30000),
           retryableErrors: (err) => {
             // TemporaryError (retryable HTTP status code) -- retry.
             // withRetry will use parseRetryAfter for the delay.

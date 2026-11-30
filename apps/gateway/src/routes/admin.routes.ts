@@ -6,12 +6,13 @@ import { getDb } from '@dmr-x/db';
 import { federationService } from '@dmr-x/federation';
 import { quotaService } from '@dmr-x/quota';
 import { memoryService, retentionManager } from '@dmr-x/memory';
-import { PROVIDER_CATALOG, discoverOpenAIModels, registryService } from '@dmr-x/registry';
+import type { OAuthTokenSet } from '@dmr-x/oauth';
+import { PROVIDER_CATALOG, createProviderRoutingPolicy, discoverOpenAIModels, registryService } from '@dmr-x/registry';
 import { sandboxService } from '@dmr-x/sandbox';
 import { logger, encrypt, decrypt, encryptConfigApiKey, eventBus, SystemEvents } from '@dmr-x/utils';
 import { workersService } from '@dmr-x/workers';
 import type { FastifyInstance } from 'fastify';
-import { Agent } from 'undici';
+import { Agent, fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
 
 import {
@@ -43,6 +44,8 @@ import {
 } from '../lib/needleJobs.js';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createProviderRuntimeReconciler } from '../lib/provider-runtime-reconcile.js';
+import { mergeDiscoveryMetadata } from '../lib/provider-discovery-reconcile.js';
 
 const HTML_ESCAPE: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function escapeHtml(str: string): string {
@@ -291,6 +294,7 @@ const UpdateApiKeySchema = z.object({
    * without `tier` will leave the value alone.
    */
   tier: z.enum(['free', 'paid']).optional(),
+  routing_enabled: z.boolean().optional(),
 });
 
 /**
@@ -964,12 +968,14 @@ async function autoDiscoverModelsOnKeyAdd(
 ): Promise<void> {
   if (!baseUrl) return;
 
-  const template = PROVIDER_CATALOG.find(t => t.id === providerName);
-  const isOpenaiCompat = template?.apiFormat === 'openai' || providerName === 'google';
+  const provider = db.prepare('SELECT adapter_type FROM providers WHERE id = ?').get(providerId) as { adapter_type: string } | undefined;
+  const template = PROVIDER_CATALOG.find(t => t.id === providerName || t.id === provider?.adapter_type);
+  const isOpenaiCompat = template?.apiFormat === 'openai' || providerName === 'google'
+    || provider?.adapter_type === 'openai' || provider?.adapter_type === 'generic-openai';
   if (!isOpenaiCompat) return;
 
   try {
-    const discovered = await discoverOpenAIModels({ baseUrl, apiKey: apiKey || '' });
+    const discovered = await discoverOpenAIModels({ baseUrl, apiKey: apiKey || '', throwOnError: true });
     if (discovered.length === 0) {
       logger.debug({ provider: providerName }, 'Auto-discovery: /v1/models returned empty');
       return;
@@ -982,23 +988,7 @@ async function autoDiscoverModelsOnKeyAdd(
         catalogLookup.set(`${t.id}/${m.id}`, m);
       }
     }
-    const enriched = discovered.map(m => {
-      const key = `${providerName}/${m.modelId}`;
-      const tmpl = catalogLookup.get(key);
-      if (!tmpl) return m;
-      return {
-        ...m,
-        displayName: m.displayName || tmpl.id,
-        modality: m.modality || tmpl.modalities[0] || 'llm',
-        contextWindow: m.contextWindow ?? tmpl.contextWindow ?? null,
-        maxOutputTokens: m.maxOutputTokens ?? tmpl.maxOutputTokens ?? null,
-        inputCostPer1M: m.inputCostPer1M || tmpl.inputCostPer1M || 0,
-        outputCostPer1M: m.outputCostPer1M || tmpl.outputCostPer1M || 0,
-        costPerImage: m.costPerImage || tmpl.costPerImage || 0,
-        capabilities: m.capabilities.length > 0 ? m.capabilities : tmpl.capabilities,
-        specializations: m.specializations.length > 0 ? m.specializations : tmpl.specializations,
-      };
-    });
+    const enriched = discovered.map(m => mergeDiscoveryMetadata(m, catalogLookup.get(`${providerName}/${m.modelId}`)));
 
     const insert = db.prepare(
       `INSERT OR IGNORE INTO model_profiles (
@@ -1030,8 +1020,8 @@ async function autoDiscoverModelsOnKeyAdd(
         caps.has('reasoning') ? 1 : 0,
         m.contextWindow,
         m.maxOutputTokens,
-        m.inputCostPer1M / 1000,
-        m.outputCostPer1M / 1000,
+        m.inputCostPer1M == null ? null : m.inputCostPer1M / 1000,
+        m.outputCostPer1M == null ? null : m.outputCostPer1M / 1000,
         m.costPerImage,
         0.5,
         1, // is_active = 1 since we just got a valid key
@@ -1049,8 +1039,9 @@ async function autoDiscoverModelsOnKeyAdd(
     if (inserted > 0) {
       logger.info({ provider: providerName, count: inserted }, 'Auto-discovered models after key add');
     }
-  } catch (err) {
-    logger.warn({ err, provider: providerName }, 'Auto-discovery failed after key add');
+  } catch {
+    logger.warn({ provider: providerName }, 'Auto-discovery failed after key add');
+    throw new Error('Provider discovery failed');
   }
 }
 
@@ -1101,6 +1092,88 @@ function syncDefaultKeyFromProvidersTable(
 }
 
 export async function adminRoutes(server: FastifyInstance): Promise<void> {
+  const routingPolicy = () => createProviderRoutingPolicy(getDb(), {
+    now: () => new Date().toISOString(), newId: () => crypto.randomUUID(),
+  });
+  const actorHash = (request: { headers: Record<string, unknown> }) => crypto.createHash('sha256')
+    .update(String(request.headers['x-api-key'] ?? request.headers.authorization ?? 'authenticated-admin'))
+    .digest('hex').slice(0, 16);
+  const publishCandidates = async () => {
+    const refresh = (server as any).refreshCandidates;
+    if (typeof refresh !== 'function') throw new Error('Candidate publication unavailable');
+    await refresh();
+  };
+  const markUnavailable = async (id: string) => {
+    getDb().prepare("UPDATE providers SET is_healthy = 0, updated_at = datetime('now') WHERE id = ?").run(id);
+    await publishCandidates();
+  };
+  const persistOAuthVaultTokens = (id: string, tokens: OAuthTokenSet) => {
+    upsertDefaultKey(getDb(), id, {
+      oauthAccessTokenPlaintext: tokens.accessToken,
+      oauthRefreshTokenPlaintext: tokens.refreshToken,
+      oauthTokenExpiresAt: tokens.expiresAt?.toISOString() ?? null,
+      authMethod: 'oauth',
+    });
+  };
+  const reconcileProvider = createProviderRuntimeReconciler({
+    load: async (id) => {
+      const db = getDb();
+      try {
+        const provider = db.prepare('SELECT * FROM providers WHERE id = ?').get(id) as any;
+        if (!provider) throw new Error('Provider not found');
+        const template = PROVIDER_CATALOG.find(t => t.id === provider.adapter_type || t.id === provider.name);
+        const baseUrl = provider.base_url || template?.baseUrl;
+        if (!baseUrl) throw new Error('Provider base URL unavailable');
+        const adapters = (server as any).adapterRegistry;
+        let adapter = adapters?.peek(provider.name);
+        if (!adapter && (template?.apiFormat === 'openai' || provider.adapter_type === 'openai' || provider.adapter_type === 'generic-openai')) {
+          const { GenericOpenAIAdapter } = await import('@dmr-x/adapters');
+          adapter = new GenericOpenAIAdapter(provider.name);
+          adapters.register(adapter);
+        }
+        if (!adapter || typeof adapter.setKeys !== 'function') throw new Error('Provider pool unavailable');
+        const keys = loadAllActiveProviderKeys(id);
+        const oauth = db.prepare(`SELECT oauth_access_token_encrypted FROM provider_keys
+          WHERE provider_id = ? AND is_active = 1 AND auth_method = 'oauth'
+          AND oauth_access_token_encrypted IS NOT NULL ORDER BY priority DESC, created_at ASC LIMIT 1`)
+          .get(id) as { oauth_access_token_encrypted: string } | undefined;
+        const accessToken = oauth ? decrypt(oauth.oauth_access_token_encrypted) : '';
+        const useOAuth = !!accessToken && (provider.auth_method === 'oauth' || keys.length === 0);
+        const requiresCredential = !template || !(template.envKey === '' || /_BASE_URL$/.test(template.envKey ?? ''));
+        return {
+          adapter: useOAuth ? { setKeys: () => adapter.setKeys([accessToken]) } : adapter,
+          keys, requiresCredential, hasAccessToken: useOAuth,
+          initialize: async () => {
+            try {
+              await adapters.initialize(provider.name, {
+                ...JSON.parse(provider.config || '{}'), baseUrl, apiKey: keys[0] ?? '',
+                accessToken: useOAuth ? accessToken : '', authMethod: useOAuth ? 'oauth' : 'api_key',
+              });
+            } catch {
+              await markUnavailable(id);
+              throw new Error('Provider initialization failed');
+            }
+          },
+        };
+      } catch {
+        await markUnavailable(id);
+        throw new Error('Provider runtime unavailable');
+      }
+    },
+    discover: async (id) => {
+      const db = getDb();
+      const provider = db.prepare('SELECT * FROM providers WHERE id = ?').get(id) as any;
+      try {
+        await autoDiscoverModelsOnKeyAdd(db, id, provider.name, provider.base_url,
+          loadAllActiveProviderKeys(id)[0]);
+      } catch {
+        await markUnavailable(id);
+        throw new Error('Provider discovery failed');
+      }
+    },
+    publish: publishCandidates,
+    onFailure: (id, stage) => logger.warn({ providerId: id, stage }, 'Provider runtime not ready'),
+  });
   async function createApiKeyForTenant(
     tenantId: string,
     name: string | undefined,
@@ -1220,8 +1293,6 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
           oauth_refresh_token = COALESCE(?, oauth_refresh_token),
           oauth_token_expires_at = COALESCE(?, oauth_token_expires_at),
           auth_method = ?,
-          is_healthy = 1,
-          consecutive_failures = 0,
           updated_at = datetime('now')
          WHERE id = ?`
       ).run(
@@ -1252,16 +1323,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
       }
       recomputeProviderTier(db, provider.id);
 
-      // Activate models for this provider
-      if (shouldActivateModels) {
-        const activated = db.prepare(
-          `UPDATE model_profiles SET is_active = 1, updated_at = datetime('now')
-           WHERE provider_id = ? AND is_active = 0`
-        ).run(provider.id);
-        if (activated.changes > 0) {
-          logger.info({ provider: providerName, models: activated.changes }, 'Activated models after provider re-activation');
-        }
-      }
+
     } else {
       // Create new — encrypt API key before storing
       const id = crypto.randomUUID();
@@ -1348,33 +1410,8 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
 
     provider = db.prepare('SELECT * FROM providers WHERE name = ?').get(providerName) as any;
 
-    // Initialize/Update adapter in registry
-    const adapterRegistry = (server as any).adapterRegistry;
-    let adapter = adapterRegistry.get(providerName);
-
-    if (!adapter && template.apiFormat === 'openai') {
-      const { GenericOpenAIAdapter } = await import('@dmr-x/adapters');
-      adapter = new GenericOpenAIAdapter(providerName);
-      adapterRegistry.register(adapter);
-    }
-
-    if (adapter) {
-      await adapterRegistry.initialize(providerName, {
-        baseUrl: template.baseUrl,
-        apiKey: requestedAuthMethod === 'api_key' ? api_key || '' : '',
-        accessToken: requestedAuthMethod === 'oauth' ? oauth_access_token || '' : undefined,
-        authMethod: requestedAuthMethod,
-      });
-    }
-
-    // Refresh router candidates so new provider is routable immediately
-    const refreshCandidates = (server as any).refreshCandidates;
-    if (refreshCandidates) await refreshCandidates();
-
-    // Auto-discover models if an API key was provided
-    if (api_key) {
-      void autoDiscoverModelsOnKeyAdd(db, provider.id, providerName, template.baseUrl, api_key);
-    }
+    routingPolicy().set({ providerId: provider.id, enabled: true, source: 'activate', actorHash: actorHash(request) });
+    const runtime = await reconcileProvider(provider.id);
 
     // Hybrid: also persist the key to .env so it survives DB corruption
     if (api_key) {
@@ -1385,7 +1422,9 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     const providerConfig = JSON.parse(provider.config || '{}');
     const refreshed = db.prepare('SELECT * FROM providers WHERE id = ?').get(provider.id) as any;
     return {
-      success: true,
+      success: runtime.ready,
+      persisted: true,
+      runtime,
       provider: {
         ...refreshed,
         config: { ...providerConfig, apiKey: undefined, hasKey: !!providerConfig.apiKey },
@@ -1524,7 +1563,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     config.hasKey = !!api_key;
 
     db.prepare(
-      `UPDATE providers SET config = ?, is_healthy = 1, consecutive_failures = 0, updated_at = datetime('now') WHERE id = ?`
+      `UPDATE providers SET config = ?, updated_at = datetime('now') WHERE id = ?`
     ).run(JSON.stringify(config), id);
 
     // Mirror into provider_keys. The legacy config.apiKey column is
@@ -1538,45 +1577,10 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     });
     recomputeProviderTier(db, id);
 
-    // Activate models for this provider now that it has a key
-    const activated = db.prepare(
-      `UPDATE model_profiles SET is_active = 1, updated_at = datetime('now')
-       WHERE provider_id = ? AND is_active = 0`
-    ).run(id);
-    if (activated.changes > 0) {
-      logger.info({ provider: provider.name, models: activated.changes }, 'Activated models after API key update');
+    if (parsed.data.routing_enabled !== undefined) {
+      routingPolicy().set({ providerId: id, enabled: parsed.data.routing_enabled, source: 'apikey', actorHash: actorHash(request) });
     }
-
-    // Re-initialize adapter with new key
-    const adapterRegistry = (server as any).adapterRegistry;
-    let adapter = adapterRegistry.get(provider.name);
-    if (!adapter) {
-      const template = PROVIDER_CATALOG.find(t => t.id === provider.name);
-      if (template?.apiFormat === 'openai') {
-        const { GenericOpenAIAdapter } = await import('@dmr-x/adapters');
-        adapter = new GenericOpenAIAdapter(provider.name);
-        adapterRegistry.register(adapter);
-      }
-    }
-    if (adapter && provider.base_url) {
-      try {
-        await adapterRegistry.initialize(provider.name, {
-          baseUrl: provider.base_url,
-          apiKey: api_key || '',
-        });
-      } catch (err) {
-        logger.warn({ err, provider: provider.name }, 'Adapter initialization failed — provider may need manual setup');
-      }
-    }
-
-    // Refresh router candidates so updated provider is routable immediately
-    const refreshCandidates = (server as any).refreshCandidates;
-    if (refreshCandidates) await refreshCandidates();
-
-    // Auto-discover models if a new key was provided
-    if (api_key) {
-      void autoDiscoverModelsOnKeyAdd(db, id, provider.name, provider.base_url ?? undefined, api_key);
-    }
+    const runtime = await reconcileProvider(id);
 
     // Hybrid: also persist the key to .env so it survives DB corruption
     if (api_key) {
@@ -1586,7 +1590,9 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     const updatedRow = db.prepare('SELECT * FROM providers WHERE id = ?').get(id) as any;
     const updatedConfig = JSON.parse(updatedRow.config || '{}');
     return {
-      success: true,
+      success: runtime.ready,
+      persisted: true,
+      runtime,
       provider: {
         ...updatedRow,
         config: { ...updatedConfig, apiKey: undefined, hasKey: !!updatedConfig.apiKey },
@@ -1735,40 +1741,10 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     // flips it to 'mixed'). Recompute and refresh adapter.
     recomputeProviderTier(db, id);
 
-    // Re-initialize the adapter with the new active key (highest
-    // priority active row). The user-visible "Active" badge in the
-    // drawer won't change behaviour for existing routed calls — the
-    // active key is still whichever has the highest priority — but
-    // future calls will use the new key.
-    const adapterRegistry = (server as any).adapterRegistry;
-    const active = getActiveKey(db, id);
-    if (adapterRegistry && active && provider.base_url) {
-      try {
-        await adapterRegistry.initialize(provider.name, {
-          baseUrl: provider.base_url,
-          apiKey: active.api_key_encrypted ? decrypt(active.api_key_encrypted) : '',
-          accessToken: active.oauth_access_token_encrypted
-            ? decrypt(active.oauth_access_token_encrypted)
-            : undefined,
-          authMethod: active.auth_method,
-        });
-      } catch (err) {
-        logger.warn({ err, provider: provider.name }, 'Adapter re-init failed after adding key');
-      }
-    }
-
-    const refreshCandidates = (server as any).refreshCandidates;
-    if (refreshCandidates) await refreshCandidates();
-
-    // Auto-discover models for this provider now that it has a valid key.
-    // This populates model_profiles with models from the provider's /v1/models
-    // endpoint so they appear in the Playground and Models page immediately.
-    if (body.api_key) {
-      void autoDiscoverModelsOnKeyAdd(db, id, provider.name, provider.base_url ?? undefined, body.api_key);
-    }
+    const runtime = await reconcileProvider(id);
 
     reply.status(201);
-    return { success: true, key: toProviderKeyView(db.prepare('SELECT * FROM provider_keys WHERE id = ?').get(keyId) as ProviderKeyRow) };
+    return { success: runtime.ready, persisted: true, runtime, key: toProviderKeyView(db.prepare('SELECT * FROM provider_keys WHERE id = ?').get(keyId) as ProviderKeyRow) };
   });
 
   // Update / rotate a single key. Use this for credential rotation
@@ -1835,34 +1811,10 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     // from providers without active keys, so deactivating them here
     // would erase user-added models that should persist.
 
-    // Re-initialize adapter if the active key changed. A change to
-    // priority, is_active, or credentials of the currently-active key
-    // all require this.
-    const provider = db.prepare('SELECT name, base_url FROM providers WHERE id = ?').get(id) as
-      | { name: string; base_url: string | null }
-      | undefined;
-    const adapterRegistry = (server as any).adapterRegistry;
-    const active = getActiveKey(db, id);
-    if (adapterRegistry && provider && active && provider.base_url) {
-      try {
-        await adapterRegistry.initialize(provider.name, {
-          baseUrl: provider.base_url,
-          apiKey: active.api_key_encrypted ? decrypt(active.api_key_encrypted) : '',
-          accessToken: active.oauth_access_token_encrypted
-            ? decrypt(active.oauth_access_token_encrypted)
-            : undefined,
-          authMethod: active.auth_method,
-        });
-      } catch (err) {
-        logger.warn({ err, provider: provider.name }, 'Adapter re-init failed after rotating key');
-      }
-    }
-
-    const refreshCandidates = (server as any).refreshCandidates;
-    if (refreshCandidates) await refreshCandidates();
+    const runtime = await reconcileProvider(id);
 
     const updated = db.prepare('SELECT * FROM provider_keys WHERE id = ?').get(keyId) as ProviderKeyRow;
-    return { success: true, key: toProviderKeyView(updated) };
+    return { success: runtime.ready, persisted: true, runtime, key: toProviderKeyView(updated) };
   });
 
   // Remove a key. Refuses to delete the last active key on the
@@ -1900,13 +1852,8 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     db.prepare(`DELETE FROM provider_keys WHERE id = ?`).run(keyId);
     recomputeProviderTier(db, id);
 
-    // Model deactivation removed — the `available_only` filter in
-    // /admin/models already hides models from providers without active keys.
-
-    const refreshCandidates = (server as any).refreshCandidates;
-    if (refreshCandidates) await refreshCandidates();
-
-    return { success: true };
+    const runtime = await reconcileProvider(id);
+    return { success: runtime.ready, persisted: true, runtime };
   });
 
   // Test a specific provider key by its ID. Unlike the provider-level
@@ -1997,7 +1944,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
       const timeout = setTimeout(() => controller.abort(), 10000);
 
       // Try /models first (works for most OpenAI-compatible providers)
-      let response = await fetch(`${baseUrl}/models`, {
+      let response = await undiciFetch(`${baseUrl}/models`, {
         headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
         signal: controller.signal,
         redirect: 'error',
@@ -2010,7 +1957,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
       // OpenGateway) reject GET /models with a 400 yet serve chat fine, so we
       // must not treat a non-404 /models failure as a hard failure.
       if (!response.ok) {
-        response = await fetch(`${baseUrl}/chat/completions`, {
+        response = await undiciFetch(`${baseUrl}/chat/completions`, {
           method: 'POST',
           headers: {
             ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
@@ -2113,40 +2060,16 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
             oauth_refresh_token = ?,
             oauth_token_expires_at = ?,
             auth_method = 'oauth',
-            is_healthy = 1,
-            consecutive_failures = 0,
             updated_at = datetime('now')
           WHERE id = ?`
         ).run(encAccess, encRefresh, tokens.expiresAt?.toISOString() || null, id);
 
         // Mirror OAuth tokens into the default provider_keys row.
-        syncDefaultKeyFromProvidersTable(db, id);
+        persistOAuthVaultTokens(id, tokens);
         recomputeProviderTier(db, id);
 
-        // Activate models
-        db.prepare(
-          `UPDATE model_profiles SET is_active = 1, updated_at = datetime('now')
-           WHERE provider_id = ? AND is_active = 0`
-        ).run(id);
-
-        // Re-initialize adapter with OAuth token
-        const adapterRegistry = (server as any).adapterRegistry;
-        if (adapterRegistry && provider.base_url) {
-          try {
-            await adapterRegistry.initialize(provider.name, {
-              baseUrl: provider.base_url,
-              accessToken: tokens.accessToken,
-              authMethod: 'oauth',
-            });
-          } catch (err) {
-            logger.warn({ err, provider: provider.name }, 'Adapter re-init failed after OAuth');
-          }
-        }
-
-        const refreshCandidates = (server as any).refreshCandidates;
-        if (refreshCandidates) await refreshCandidates();
-
-        return { success: true, flow: 'client_credentials', expiresAt: tokens.expiresAt?.toISOString() || null };
+        const runtime = await reconcileProvider(id);
+        return { success: runtime.ready, persisted: true, runtime, flow: 'client_credentials', expiresAt: tokens.expiresAt?.toISOString() || null };
       } catch (err) {
         logger.error({ err, provider: provider.name }, 'OAuth client_credentials failed');
         reply.status(502);
@@ -2230,41 +2153,19 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
           oauth_refresh_token = ?,
           oauth_token_expires_at = ?,
           auth_method = 'oauth',
-          is_healthy = 1,
-          consecutive_failures = 0,
           updated_at = datetime('now')
         WHERE id = ?`
       ).run(encAccess, encRefresh, tokens.expiresAt?.toISOString() || null, id);
 
       // Mirror the OAuth tokens into the default provider_keys row.
-      syncDefaultKeyFromProvidersTable(db, id);
+      persistOAuthVaultTokens(id, tokens);
       recomputeProviderTier(db, id);
 
-      // Activate models
-      db.prepare(
-        `UPDATE model_profiles SET is_active = 1, updated_at = datetime('now')
-         WHERE provider_id = ? AND is_active = 0`
-      ).run(id);
-
-      // Re-initialize adapter
-      const adapterRegistry = (server as any).adapterRegistry;
-      if (adapterRegistry && provider.base_url) {
-        try {
-          await adapterRegistry.initialize(provider.name, {
-            baseUrl: provider.base_url,
-            accessToken: tokens.accessToken,
-            authMethod: 'oauth',
-          });
-        } catch (err) {
-          logger.warn({ err, provider: provider.name }, 'Adapter re-init failed after OAuth callback');
-        }
-      }
-
-      const refreshCandidates = (server as any).refreshCandidates;
-      if (refreshCandidates) await refreshCandidates();
-
+      const runtime = await reconcileProvider(id);
       return {
-        success: true,
+        success: runtime.ready,
+        persisted: true,
+        runtime,
         provider: {
           ...provider,
           auth_method: 'oauth',
@@ -2328,37 +2229,16 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
           oauth_refresh_token = ?,
           oauth_token_expires_at = ?,
           auth_method = 'oauth',
-          is_healthy = 1,
-          consecutive_failures = 0,
           updated_at = datetime('now')
         WHERE id = ?`
       ).run(encAccess, encRefresh, tokens.expiresAt?.toISOString() || null, id);
 
       // Mirror the OAuth tokens into the default provider_keys row.
-      syncDefaultKeyFromProvidersTable(db, id);
+      persistOAuthVaultTokens(id, tokens);
       recomputeProviderTier(db, id);
 
-      db.prepare(
-        `UPDATE model_profiles SET is_active = 1, updated_at = datetime('now')
-         WHERE provider_id = ? AND is_active = 0`
-      ).run(id);
-
-      const adapterRegistry = (server as any).adapterRegistry;
-      if (adapterRegistry && provider.base_url) {
-        try {
-          await adapterRegistry.initialize(provider.name, {
-            baseUrl: provider.base_url,
-            accessToken: tokens.accessToken,
-            authMethod: 'oauth',
-          });
-        } catch (err) {
-          logger.warn({ err, provider: provider.name }, 'Adapter re-init failed after OAuth GET callback');
-        }
-      }
-
-      const refreshCandidates = (server as any).refreshCandidates;
-      if (refreshCandidates) await refreshCandidates();
-
+      const runtime = await reconcileProvider(id);
+      if (!runtime.ready) return reply.status(503).send({ success: false, persisted: true, runtime });
       return reply.type('text/html').send(`
         <html><body style="font-family:system-ui;background:#0F0F12;color:#F8F9FC;display:flex;align-items:center;justify-content:center;height:100vh">
           <div style="text-align:center">
@@ -2425,24 +2305,11 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
 
       // Mirror the refreshed tokens into the default provider_keys row
       // so the new table stays the source of truth.
-      syncDefaultKeyFromProvidersTable(db, id);
+      persistOAuthVaultTokens(id, tokens);
       recomputeProviderTier(db, id);
 
-      // Re-initialize adapter
-      const adapterRegistry = (server as any).adapterRegistry;
-      if (adapterRegistry && provider.base_url) {
-        try {
-          await adapterRegistry.initialize(provider.name, {
-            baseUrl: provider.base_url,
-            accessToken: tokens.accessToken,
-            authMethod: 'oauth',
-          });
-        } catch (err) {
-          logger.warn({ err, provider: provider.name }, 'Adapter re-init failed after OAuth refresh');
-        }
-      }
-
-      return { success: true, expiresAt: tokens.expiresAt?.toISOString() || null };
+      const runtime = await reconcileProvider(id);
+      return { success: runtime.ready, persisted: true, runtime, expiresAt: tokens.expiresAt?.toISOString() || null };
     } catch (err) {
       logger.error({ err, provider: provider.name }, 'OAuth token refresh failed');
       reply.status(502);
@@ -2513,38 +2380,16 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
           oauth_refresh_token = ?,
           oauth_token_expires_at = ?,
           auth_method = 'oauth',
-          is_healthy = 1,
-          consecutive_failures = 0,
           updated_at = datetime('now')
         WHERE id = ?`
       ).run(encAccess, encRefresh, tokens.expiresAt?.toISOString() || null, id);
 
       // Mirror the OAuth tokens into the default provider_keys row.
-      syncDefaultKeyFromProvidersTable(db, id);
+      persistOAuthVaultTokens(id, tokens);
       recomputeProviderTier(db, id);
 
-      db.prepare(
-        `UPDATE model_profiles SET is_active = 1, updated_at = datetime('now')
-         WHERE provider_id = ? AND is_active = 0`
-      ).run(id);
-
-      const adapterRegistry = (server as any).adapterRegistry;
-      if (adapterRegistry && provider.base_url) {
-        try {
-          await adapterRegistry.initialize(provider.name, {
-            baseUrl: provider.base_url,
-            accessToken: tokens.accessToken,
-            authMethod: 'oauth',
-          });
-        } catch (err) {
-          logger.warn({ err, provider: provider.name }, 'Adapter re-init failed after device code poll');
-        }
-      }
-
-      const refreshCandidates = (server as any).refreshCandidates;
-      if (refreshCandidates) await refreshCandidates();
-
-      return { success: true, status: 'authorized', expiresAt: tokens.expiresAt?.toISOString() || null };
+      const runtime = await reconcileProvider(id);
+      return { success: runtime.ready, persisted: true, runtime, status: runtime.ready ? 'authorized' : 'not_ready', expiresAt: tokens.expiresAt?.toISOString() || null };
     } catch (err: any) {
       const msg = err instanceof Error ? err.message : String(err);
       // Device code pending — user hasn't authorized yet
@@ -2639,7 +2484,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
 
       // Try /models endpoint first (works for most OpenAI-compatible providers)
       // redirect: 'error' prevents SSRF via open redirects
-      let response = await fetch(`${base_url}/models`, {
+      let response = await undiciFetch(`${base_url}/models`, {
         headers: api_key ? { 'Authorization': `Bearer ${api_key}` } : {},
         signal: controller.signal,
         redirect: 'error',
@@ -2648,7 +2493,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
 
       // If /models fails, try /chat/completions with a minimal request
       if (!response.ok && response.status === 404) {
-        response = await fetch(`${base_url}/chat/completions`, {
+        response = await undiciFetch(`${base_url}/chat/completions`, {
           method: 'POST',
           headers: {
             ...(api_key ? { 'Authorization': `Bearer ${api_key}` } : {}),
@@ -2815,108 +2660,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     const created = db.prepare('SELECT * FROM providers WHERE id = ?').get(id) as any;
     const createdCfg = JSON.parse(created.config || '{}');
 
-    // Register + initialize the adapter in the in-memory registry so the
-    // new provider is routable immediately. The catalog `activateProvider`
-    // path does this, but the form-driven createProvider path used to
-    // skip it — leaving the row in the DB but with no live adapter, so
-    // every chat request failed with "Adapter not found: <uuid>".
-    const adapterRegistry = (server as any).adapterRegistry;
-    if (adapterRegistry) {
-      let adapter = adapterRegistry.get(body.name);
-      if (!adapter && (body.adapter_type === 'openai' || body.adapter_type === 'generic-openai')) {
-        try {
-          const { GenericOpenAIAdapter } = await import('@dmr-x/adapters');
-          adapter = new GenericOpenAIAdapter(body.name);
-          adapterRegistry.register(adapter);
-        } catch (err) {
-          logger.warn({ err, provider: body.name }, 'Failed to register GenericOpenAIAdapter for new provider');
-        }
-      }
-      if (adapter) {
-        try {
-          await adapterRegistry.initialize(body.name, {
-            baseUrl: body.base_url || '',
-            apiKey: createdCfg.apiKey || '',
-          });
-        } catch (err) {
-          logger.warn({ err, provider: body.name }, 'Failed to initialize adapter for new provider');
-        }
-      }
-    }
-
-    // The form-driven createProvider flow has no UI for adding models.
-    // Without a row in model_profiles the provider is invisible to the
-    // router (candidates query joins on model_profiles). For any
-    // OpenAI-compatible baseUrl, eagerly discover models from /v1/models
-    // so the new provider is routable immediately. Failures here are
-    // non-fatal — the user can always add models manually later.
-    if (body.base_url) {
-      try {
-        const { discoverOpenAIModels } = await import('@dmr-x/registry');
-        // Give the upstream enough time to respond. The auto-register
-        // path uses the 1s default because it polls the entire catalog
-        // in parallel and a slow provider would block everyone else.
-        // Here we're discovering exactly one provider in response to a
-        // user action, so 15s is reasonable.
-        const discovered = await discoverOpenAIModels({
-          baseUrl: body.base_url,
-          apiKey: createdCfg.apiKey || '',
-          timeoutMs: 15_000,
-        });
-        if (discovered.length > 0) {
-          const insertModel = db.prepare(
-            `INSERT OR IGNORE INTO model_profiles (
-              id, provider_id, model_id, display_name, modality, capability_tier,
-              supports_streaming, supports_vision, supports_tool_use, supports_json_mode,
-              context_window, max_output_tokens,
-              input_cost_per_1k, output_cost_per_1k, cost_per_image,
-              quality_score, is_active,
-              task_categories, context_tier, deployment, reasoning_mode, safety_tier, agentic_level, architecture
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          );
-          let inserted = 0;
-          for (const m of discovered) {
-            const caps = new Set(m.capabilities || []);
-            insertModel.run(
-              crypto.randomUUID(),
-              id,
-              m.modelId,
-              m.displayName || m.modelId,
-              m.modality || 'llm',
-              'balanced',
-              caps.has('streaming') ? 1 : 0,
-              caps.has('vision') ? 1 : 0,
-              caps.has('tool_use') ? 1 : 0,
-              caps.has('json_mode') ? 1 : 0,
-              m.contextWindow ?? null,
-              m.maxOutputTokens ?? null,
-              (m.inputCostPer1M || 0) / 1000,
-              (m.outputCostPer1M || 0) / 1000,
-              m.costPerImage || 0,
-              0.5,
-              1,
-              JSON.stringify(['general']),
-              'medium',
-              'cloud',
-              'fixed',
-              'standard',
-              'chat',
-              'unknown',
-            );
-            inserted++;
-          }
-          if (inserted > 0) {
-            logger.info({ provider: body.name, inserted }, 'Auto-discovered models for new provider');
-            // Refresh the routing candidate set so the new models are
-            // routable without a gateway restart.
-            const refreshCandidates = (server as any).refreshCandidates;
-            if (refreshCandidates) await refreshCandidates();
-          }
-        }
-      } catch (err) {
-        logger.warn({ err, provider: body.name }, 'Model discovery failed for new provider');
-      }
-    }
+    const runtime = await reconcileProvider(id);
 
     // Audit log for provider creation
     logAdminAction(request, 'create', 'provider', id, {
@@ -2927,6 +2671,9 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
 
     return {
       ...created,
+      success: runtime.ready,
+      persisted: true,
+      runtime,
       config: { ...createdCfg, apiKey: undefined, hasKey: !!createdCfg.apiKey },
       keys: listProviderKeys(db, id),
     };
@@ -3078,22 +2825,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
       throw new ValidationError('Provider has no base_url configured');
     }
 
-    // Resolve API key: try provider_keys table first, then config
-    let apiKey = '';
-    const keyRow = db.prepare(
-      `SELECT api_key_encrypted FROM provider_keys WHERE provider_id = ? AND is_active = 1 LIMIT 1`
-    ).get(id) as { api_key_encrypted: string } | undefined;
-    if (keyRow?.api_key_encrypted) {
-      try {
-        apiKey = decrypt(keyRow.api_key_encrypted);
-      } catch { /* ignore */ }
-    }
-    if (!apiKey) {
-      try {
-        const cfg = JSON.parse(provider.config || '{}');
-        if (cfg.apiKey) apiKey = decrypt(cfg.apiKey);
-      } catch { /* ignore */ }
-    }
+    const apiKey = loadAllActiveProviderKeys(id)[0] ?? '';
 
     const template = PROVIDER_CATALOG.find(t => t.id === provider.name);
     const isOpenaiCompat = template?.apiFormat === 'openai' || provider.name === 'google';
@@ -3102,9 +2834,10 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     }
 
     const { discoverOpenAIModels } = await import('@dmr-x/registry');
-    const discovered = await discoverOpenAIModels({ baseUrl: provider.base_url, apiKey });
+    const discovered = await discoverOpenAIModels({ baseUrl: provider.base_url, apiKey, throwOnError: true });
 
     if (discovered.length === 0) {
+      await publishCandidates();
       return { discovered: 0, inserted: 0, message: 'No models found at /v1/models' };
     }
 
@@ -3115,23 +2848,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
         catalogLookup.set(`${t.id}/${m.id}`, m);
       }
     }
-    const enriched = discovered.map(m => {
-      const key = `${provider.name}/${m.modelId}`;
-      const tmpl = catalogLookup.get(key);
-      if (!tmpl) return m;
-      return {
-        ...m,
-        displayName: m.displayName || tmpl.id,
-        modality: m.modality || tmpl.modalities[0] || 'llm',
-        contextWindow: m.contextWindow ?? tmpl.contextWindow ?? null,
-        maxOutputTokens: m.maxOutputTokens ?? tmpl.maxOutputTokens ?? null,
-        inputCostPer1M: m.inputCostPer1M || tmpl.inputCostPer1M || 0,
-        outputCostPer1M: m.outputCostPer1M || tmpl.outputCostPer1M || 0,
-        costPerImage: m.costPerImage || tmpl.costPerImage || 0,
-        capabilities: m.capabilities.length > 0 ? m.capabilities : tmpl.capabilities,
-        specializations: m.specializations.length > 0 ? m.specializations : tmpl.specializations,
-      };
-    });
+    const enriched = discovered.map(m => mergeDiscoveryMetadata(m, catalogLookup.get(`${provider.name}/${m.modelId}`)));
 
     const insert = db.prepare(
       `INSERT OR IGNORE INTO model_profiles (
@@ -3163,8 +2880,8 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
         caps.has('reasoning') ? 1 : 0,
         m.contextWindow,
         m.maxOutputTokens,
-        m.inputCostPer1M / 1000,
-        m.outputCostPer1M / 1000,
+        m.inputCostPer1M == null ? null : m.inputCostPer1M / 1000,
+        m.outputCostPer1M == null ? null : m.outputCostPer1M / 1000,
         m.costPerImage,
         0.5,
         1,
@@ -3180,6 +2897,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     }
 
     logAdminAction(request, 'providers.discover', 'provider', `${provider.name}`, { discovered: discovered.length, inserted });
+    await publishCandidates();
 
     return {
       provider: provider.name,
@@ -5311,8 +5029,6 @@ COALESCE(
         oauth_refresh_token = COALESCE(?, oauth_refresh_token),
         oauth_token_expires_at = COALESCE(?, oauth_token_expires_at),
         auth_method = COALESCE(?, auth_method),
-        is_healthy = CASE WHEN ? IS NULL THEN is_healthy ELSE 1 END,
-        consecutive_failures = CASE WHEN ? IS NULL THEN consecutive_failures ELSE 0 END,
         updated_at = datetime('now')
       WHERE id = ?`
     ).run(
@@ -5325,8 +5041,6 @@ COALESCE(
       encryptedOAuthRefreshToken,
       oauth_token_expires_at ?? null,
       auth_method ?? (oauth_access_token ? 'oauth' : null),
-      oauth_access_token ?? null,
-      oauth_access_token ?? null,
       id,
     );
     const updated = db.prepare('SELECT * FROM providers WHERE id = ?').get(id) as any;
@@ -5334,40 +5048,19 @@ COALESCE(
       reply.status(404);
       return { error: { message: 'Provider not found', type: 'not_found', code: 'provider_not_found' } };
     }
-    if (oauth_access_token) {
-      const activated = db.prepare(
-        `UPDATE model_profiles SET is_active = 1, updated_at = datetime('now')
-         WHERE provider_id = ? AND is_active = 0`
-      ).run(updated.id);
-      if (activated.changes > 0) {
-        logger.info({ provider: updated.name, models: activated.changes }, 'Activated models after OAuth token update');
-      }
-
-      const template = PROVIDER_CATALOG.find(t => t.id === updated.name || t.name === updated.name);
-      const adapterRegistry = (server as any).adapterRegistry;
-      let adapter = adapterRegistry.get(updated.name);
-      if (!adapter && template?.apiFormat === 'openai') {
-        const { GenericOpenAIAdapter } = await import('@dmr-x/adapters');
-        adapter = new GenericOpenAIAdapter(updated.name);
-        adapterRegistry.register(adapter);
-      }
-      if (adapter && updated.base_url) {
-        try {
-          await adapterRegistry.initialize(updated.name, {
-            baseUrl: updated.base_url,
-            accessToken: oauth_access_token,
-            authMethod: 'oauth',
-          });
-        } catch (err) {
-          logger.warn({ err, provider: updated.name }, 'Adapter initialization failed after OAuth token update');
-        }
-      }
-
-      const refreshCandidates = (server as any).refreshCandidates;
-      if (refreshCandidates) await refreshCandidates();
+    if (typeof config?.apiKey === 'string' || oauth_access_token || oauth_refresh_token) {
+      upsertDefaultKey(db, id, {
+        apiKeyPlaintext: typeof config?.apiKey === 'string' ? config.apiKey : undefined,
+        oauthAccessTokenPlaintext: oauth_access_token,
+        oauthRefreshTokenPlaintext: oauth_refresh_token,
+        oauthTokenExpiresAt: oauth_token_expires_at,
+        authMethod: auth_method ?? (oauth_access_token ? 'oauth' : undefined),
+      });
+      recomputeProviderTier(db, id);
     }
+    const runtime = await reconcileProvider(id);
     const uCfg = JSON.parse(updated.config || '{}');
-    return { ...updated, config: { ...uCfg, apiKey: undefined, hasKey: !!uCfg.apiKey || !!updated.oauth_access_token } };
+    return { ...updated, success: runtime.ready, persisted: true, runtime, config: { ...uCfg, apiKey: undefined, hasKey: !!uCfg.apiKey || !!updated.oauth_access_token } };
   });
 
   // Update model
