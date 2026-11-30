@@ -9,6 +9,11 @@
 
 ---
 
+| dmrx-six-client-proxy-2026-10-07 | Implement Responses, Gemini/Cloud Code compatibility, six-client setup/restore and real-client verification | Jack + free OpenCode workers | 🔄 In Progress | Isolated worktrees; no push or public exposure; protocol tests are not client E2E proof |
+
+| dmrx-consumer-readiness-2026-10-11 | Evidence-based enterprise runtime, consumer UX, gateway/free-tier hardening and live release verification | Jack + Luna workers | 🔄 In Progress | Existing in-progress changes preserved. Isolated snapshots/worktrees; no push, public exposure, daily restart or paid-service activation. Gates/evidence under reports/consumer-readiness-* |
+| luna-session-sharing-lifecycle-2026-10-11 | Close session-sharing generation-reuse leak in isolated prototype | Luna | 🔄 In Progress | Scope: session-sharing service + lifecycle tests; no customer-data deletion, production claims, or edits to parent tree. Impact required before symbol edits. |
+
 ## Status Legend
 - ☐ Pending
 - 🔄 In Progress
