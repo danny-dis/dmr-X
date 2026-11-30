@@ -6,6 +6,8 @@
  * Run with: bun run scripts/backfill-capabilities.ts
  */
 
+import type { AgentCapabilities } from '../services/agent-registry/src/agent-schema.js';
+
 const GW = process.env.DMRX_GATEWAY_URL ?? 'http://localhost:47113';
 const KEY = process.env.DMRX_ADMIN_API_KEY;
 
@@ -94,7 +96,7 @@ function deriveCapabilities(agent: Record<string, unknown>) {
     summary = `${humanName || name} — ${category} agent${tags.length ? ` skilled in ${tags.slice(0, 5).join(', ')}` : ''}.`;
   }
 
-  const caps: Record<string, unknown> = {};
+  const caps: Partial<AgentCapabilities> = {};
   if (domains.size) caps.domains = [...domains];
   if (deliverables.size) caps.deliverables = [...deliverables];
   caps.languages = ['en'];

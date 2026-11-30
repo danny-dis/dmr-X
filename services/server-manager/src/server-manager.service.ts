@@ -20,6 +20,11 @@ import { getDb } from '@dmr-x/db';
 import { logger, resolveGatewayUrl } from '@dmr-x/utils';
 
 import { applyGodmodePatches } from './patch-godmode.js';
+import {
+  coldStartBudget, coldStartBun, coldStartCommand, coldStartDirectoryIdentity, coldStartError,
+  coldStartExecutable, coldStartExisting, coldStartLeasePresent, removeOwnedColdStartDirectory,
+  verifyOwnedColdStartDirectory, withColdStartLease, type ColdStartWorkOptions,
+} from './cold-start-work.js';
 
 /**
  * Resolve bun executable path. On Windows, uv_spawn can't find executables
@@ -317,49 +322,85 @@ class ServerManagerService {
     return fs.existsSync(dir) && fs.existsSync(path.join(dir, 'package.json'));
   }
 
-  async cloneIfNeeded(): Promise<{ cloned: boolean; path: string }> {
+  async cloneIfNeeded(options: ColdStartWorkOptions = {}): Promise<{ cloned: boolean; path: string }> {
+    const budget = coldStartBudget(options, 120_000);
     const dir = g0dm0d3Dir();
-    if (fs.existsSync(dir)) {
-      logger.info({ dir }, 'G0DM0D3 already cloned — skipping');
+    // Preserve ordinary installed/read-only-parent adoption without lease writes,
+    // but never adopt a cooperating owner's in-progress checkout.
+    if (!await coldStartLeasePresent(dir, budget) && await coldStartExisting(dir, budget)
+      && !await coldStartLeasePresent(dir, budget)) {
+      budget.check();
+      if (fs.existsSync(path.join(dir, '.dmrx-preparation-owner'))) throw new Error('Incomplete preparation checkout preserved; manual recovery required');
       return { cloned: false, path: dir };
     }
-    fs.mkdirSync(serversDir(), { recursive: true });
-    logger.info({ dir, repo: G0DM0D3_REPO, ref: G0DM0D3_REF }, 'Cloning G0DM0D3 (pinned ref)');
-    try {
-      // `git clone --branch <ref> --depth 1` only accepts branch/tag names.
-      // init + remote + `fetch --depth 1 origin <ref>` + checkout FETCH_HEAD
-      // works for a branch, tag, OR a commit SHA (GitHub allows shallow
-      // fetch of any reachable SHA on a public repo), which is what lets
-      // DMRX_GODMODE_REF default to a pinned commit instead of a moving
-      // branch tip.
-      const steps: Array<{ args: string[]; cwd?: string }> = [
-        { args: ['init', dir] },
-        { args: ['remote', 'add', 'origin', G0DM0D3_REPO], cwd: dir },
-        { args: ['fetch', '--depth', '1', 'origin', G0DM0D3_REF], cwd: dir },
-        { args: ['checkout', 'FETCH_HEAD'], cwd: dir },
-      ];
-      for (const step of steps) {
-        const res = spawnSync('git', step.args, { cwd: step.cwd, stdio: 'inherit' });
-        if (res.status !== 0) {
-          throw new Error(`git ${step.args[0]} failed (exit ${res.status})`);
-        }
+    return withColdStartLease(dir, budget, async (env, token) => {
+      budget.check();
+      if (await coldStartExisting(dir, budget)) {
+        if (fs.existsSync(path.join(dir, '.dmrx-preparation-owner'))) throw new Error('Incomplete preparation checkout preserved; manual recovery required');
+        return { cloned: false, path: dir };
       }
-    } catch (err) {
-      // Don't leave a half-initialized dir behind — it would be mistaken
-      // for a completed clone on the next cloneIfNeeded() call.
-      fs.rmSync(dir, { recursive: true, force: true });
-      throw err;
-    }
-    return { cloned: true, path: dir };
+      budget.check();
+      try { await fs.promises.mkdir(dir); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        throw new Error('Preparation checkout appeared concurrently; preserved');
+      }
+      let identity: Awaited<ReturnType<typeof coldStartDirectoryIdentity>>;
+      const marker = path.join(dir, '.dmrx-preparation-owner');
+      try {
+        identity = await coldStartDirectoryIdentity(dir);
+        await fs.promises.writeFile(marker, token, { flag: 'wx', mode: 0o600 });
+      } catch (cause) { throw coldStartError('CleanupError', 'Could not establish clone ownership; manual recovery required', cause); }
+      try {
+        budget.check();
+        // Credentialless public clone only; never send embedded auth to a child.
+        const remote = new URL(G0DM0D3_REPO);
+        if (remote.protocol !== 'https:' || remote.username || remote.password || remote.hash
+          || !G0DM0D3_REF || G0DM0D3_REF.startsWith('-') || /[\0\r\n]/.test(G0DM0D3_REF)) throw new Error('Preparation requires a credentialless HTTPS remote and a non-option ref');
+        const git = await coldStartExecutable('git', budget);
+        const steps: Array<{ args: string[]; cwd?: string }> = [
+          { args: ['init', dir] },
+          { args: ['remote', 'add', 'origin', G0DM0D3_REPO], cwd: dir },
+          { args: ['fetch', '--depth', '1', 'origin', G0DM0D3_REF], cwd: dir },
+          { args: ['checkout', 'FETCH_HEAD'], cwd: dir },
+        ];
+        for (const step of steps) {
+          await verifyOwnedColdStartDirectory(dir, identity, token); budget.check();
+          await coldStartCommand(git, step.args, step.cwd, env, `git ${step.args[0]}`, budget);
+        }
+        budget.check();
+        await verifyOwnedColdStartDirectory(dir, identity, token); budget.check();
+        await fs.promises.unlink(marker);
+      } catch (error) {
+        if ((error as Error).name === 'CleanupError') throw error;
+        try { await removeOwnedColdStartDirectory(dir, identity, token); }
+        catch (cleanup) { throw coldStartError('CleanupError', 'Clone cleanup requires manual recovery', new AggregateError([error, cleanup])); }
+        throw error;
+      }
+      return { cloned: true, path: dir };
+    });
   }
 
-  async installDeps(): Promise<void> {
+  async installDeps(options: ColdStartWorkOptions = {}): Promise<void> {
+    const budget = coldStartBudget(options, 180_000);
     const dir = g0dm0d3Dir();
-    logger.info({ dir }, 'Running bun install for G0DM0D3');
-    const res = spawnSync(bunPath(), ['install'], { cwd: dir, stdio: 'inherit' });
-    if (res.status !== 0) {
-      throw new Error(`bun install failed (exit ${res.status})`);
-    }
+    await withColdStartLease(dir, budget, async (env) => {
+      if (!await coldStartExisting(dir, budget)) throw new Error('Preparation checkout is missing');
+      if (fs.existsSync(path.join(dir, '.dmrx-preparation-owner'))) throw new Error('Incomplete preparation checkout preserved; manual recovery required');
+      const identity = await coldStartDirectoryIdentity(dir); budget.check();
+      const command = await coldStartBun(budget);
+      const args = ['install', '--ignore-scripts', '--no-env-file', '--network-concurrency', '8'];
+      for (const lock of ['bun.lock', 'bun.lockb']) {
+        try {
+          const stat = await fs.promises.lstat(path.join(dir, lock)); budget.check();
+          if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Bun lock must be an ordinary file');
+          args.push('--frozen-lockfile'); break;
+        } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      }
+      const now = await coldStartDirectoryIdentity(dir); budget.check();
+      if (JSON.stringify(now) !== JSON.stringify(identity)) throw coldStartError('CleanupError', 'Checkout identity changed before installation');
+      await coldStartCommand(command, args, dir, env, 'bun install', budget);
+    });
   }
 
   /**

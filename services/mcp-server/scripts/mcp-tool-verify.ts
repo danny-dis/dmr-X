@@ -7,8 +7,7 @@
  * Usage: bun scripts/mcp-tool-verify.ts [stage]
  *   stages: discover | readonly | fs | infer | state | jobs | all
  */
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 
 const URL_ = process.env.MCP_URL ?? 'http://127.0.0.1:47114/mcp';
 const KEY = process.env.MCP_KEY ?? 'test-mcp-key';
@@ -62,7 +61,7 @@ async function main() {
 
   const call = async (name: string, args: any = {}, timeoutMs = 60000) => {
     const t0 = Date.now();
-    const r: any = await client.callTool({ name, arguments: args }, undefined, { timeout: timeoutMs });
+    const r: any = await client.callTool({ name, arguments: args }, { timeout: timeoutMs });
     return { ms: Date.now() - t0, isError: !!r.isError, out: text(r), raw: r };
   };
 

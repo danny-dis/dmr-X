@@ -11,6 +11,7 @@ import {
 } from './cross-provider-pricing.js';
 import { classifyModel, type ModelClassification } from './model-classification.js';
 import { isOpenRouterVirtualModel } from './model-discovery.js';
+import { createProviderRoutingPolicy } from './provider-routing-policy.js';
 
 const cache = createNamespacedCache('registry');
 
@@ -68,11 +69,10 @@ export class RegistryService {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    // Restricted to names actually present in the allowlist (when one is set)
-    // so the keyless exemption can never widen the operator's known-good set.
-    const keyless = allowlist.length
-      ? KEYLESS_PROVIDER_NAMES.filter((n) => allowlist.includes(n))
-      : KEYLESS_PROVIDER_NAMES;
+    const keyless = KEYLESS_PROVIDER_NAMES;
+    const routingPolicy = createProviderRoutingPolicy(db, {
+      now: () => new Date().toISOString(), newId: () => crypto.randomUUID(),
+    });
     const query = `
       SELECT
         p.id as "providerId",
@@ -83,6 +83,7 @@ export class RegistryService {
         mp.capability_tier as "capabilityTier",
         p.is_healthy as "isHealthy",
         p.auth_method as "authMethod",
+        mc.pricingTier as "persistedPricingTier",
         mp.quality_score as "qualityScore",
         mp.elo_rating as "eloRating",
         mp.avg_latency_ms as "avgLatencyMs",
@@ -114,7 +115,8 @@ export class RegistryService {
         mp.agentic_level as "agenticLevel"
       FROM model_profiles mp
       JOIN providers p ON p.id = mp.provider_id
-      WHERE mp.is_active = 1 AND p.is_healthy = 1
+      LEFT JOIN model_classifications mc ON mc.provider_id = p.id AND mc.model_id = mp.model_id
+      WHERE mp.is_active = 1 AND COALESCE(mp.operator_disabled, 0) = 0 AND p.is_healthy = 1
         AND (mp.subscription_only = 0 OR p.auth_method = 'oauth')
         -- Only route to providers that actually have an active key. Unkeyed
         -- catalog providers can never serve a completion, so including them
@@ -130,18 +132,19 @@ export class RegistryService {
           EXISTS (SELECT 1 FROM provider_keys pk WHERE pk.provider_id = p.id AND pk.is_active = 1)
           ${keyless.length ? 'OR p.name IN (' + keyless.map(() => '?').join(',') + ')' : ''}
         )
-        ${allowlist.length ? 'AND p.name IN (' + allowlist.map(() => '?').join(',') + ')' : ''}
+
       ${modality ? 'AND mp.modality = ?' : ''}
       ORDER BY mp.quality_score DESC
     `;
 
     // Bind order must mirror the placeholder order in the query above:
-    // keyless exemption, then allowlist, then modality.
-    const params: any[] = [...keyless, ...allowlist];
+    // keyless exemption, then modality. Explicit policy is applied below.
+    const params: any[] = [...keyless];
     if (modality) params.push(modality);
     const rows = db.prepare(query).all(...params);
 
     return rows
+      .filter((row: any) => routingPolicy.isAllowed(row.providerId, row.providerName, allowlist))
       // OpenRouter's virtual routing models (openrouter/auto, openrouter/fusion,
       // ...) are not concrete models and carry a "-1" pricing sentinel that
       // corrupts the cost scorers — never expose them as routing candidates.
@@ -208,7 +211,7 @@ export class RegistryService {
           contextLength: row.contextWindow || undefined,
           isHealthy: row.isHealthy === 1 || row.isHealthy === true,
           subscriptionOnly: row.subscriptionOnly === 1 || row.subscriptionOnly === true,
-          pricingTier: classification?.pricingTier ?? 'unknown',
+          pricingTier: row.persistedPricingTier ?? classification?.pricingTier ?? 'unknown',
           // 9-Dimension Taxonomy Fields
           architectureTier: row.architectureTier || undefined,
           taskCategories: row.taskCategories ? JSON.parse(row.taskCategories) : undefined,

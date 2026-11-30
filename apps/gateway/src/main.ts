@@ -212,6 +212,7 @@ async function main(): Promise<void> {
   validateStartupConfig();
   validateProductionConfig();
   const port = parseInt(process.env.PORT || '3000', 10);
+  const host = process.env.DMRX_HOST || '0.0.0.0';
 
   // Initialize SQLite database (async — loads WASM, runs migrations)
   try {
@@ -243,7 +244,7 @@ async function main(): Promise<void> {
   // When TLS env is absent the gateway behaves exactly as before (plain http).
   let listenOptions: { port: number; host: string; server?: HttpServer | HttpsServer } = {
     port,
-    host: '0.0.0.0',
+    host,
   };
   const tlsCert = process.env.DMRX_TLS_CERT;
   const tlsKey = process.env.DMRX_TLS_KEY;
@@ -261,7 +262,7 @@ async function main(): Promise<void> {
       tlsOptions.rejectUnauthorized = !!process.env.DMRX_TLS_REQUIRE_CLIENT_CERT;
     }
     const httpsServer = https.createServer(tlsOptions, server.server as any);
-    listenOptions = { port, host: '0.0.0.0', server: httpsServer };
+    listenOptions = { port, host, server: httpsServer };
     logger.info(
       { ca: !!tlsCa, requireClientCert: !!process.env.DMRX_TLS_REQUIRE_CLIENT_CERT },
       'Starting DMR-X Gateway with mutual TLS (HTTPS)',

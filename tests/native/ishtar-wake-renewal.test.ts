@@ -1,0 +1,23 @@
+import { beforeEach, afterAll, expect, test, mock } from 'bun:test';
+import { Database } from 'bun:sqlite';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root=process.env.DMRX_TEST_ROOT ?? fileURLToPath(new URL('../..', import.meta.url));
+const db=new Database(':memory:');
+let beforeUpdate: (()=>void)|null=null;
+// Real SQLite and the real registry class/row mapper. Only module boundaries are isolated.
+const boundary={prepare(sql:string){const q=db.prepare(sql); return {get:(...args:any[])=>q.get(...args),all:(...args:any[])=>q.all(...args),run:(...args:any[])=>{if(sql.startsWith('UPDATE agent_instances')){const hook=beforeUpdate;beforeUpdate=null;hook?.();}return q.run(...args);}};}};
+mock.module('@dmr-x/db',()=>({getDb:()=>boundary}));
+mock.module('@dmr-x/utils',()=>({logger:{info(){},warn(){},error(){},debug(){}}}));
+mock.module(resolve(root,'services/agent-registry/src/agent-config-loader.ts'),()=>({parseAgentMdBatch(){},fetchGitHubRepoMdFiles(){},extractZipMdFiles(){}}));
+const { AgentRegistryService }=await import(resolve(root,'services/agent-registry/src/agent-registry.service.ts'));
+const registry=new AgentRegistryService();
+db.exec(`CREATE TABLE agent_instances(id TEXT PRIMARY KEY,tenant_id TEXT,agent_definition_id TEXT,status TEXT,lifecycle_state TEXT,last_activity_at TEXT,last_heartbeat_at TEXT,updated_at TEXT,created_at TEXT,lifecycle_policy TEXT,runtime_mode TEXT,config_override TEXT)`);
+const old='2026-10-14T00:00:00.000Z';
+beforeEach(()=>{beforeUpdate=null;db.exec('DELETE FROM agent_instances');db.prepare('INSERT INTO agent_instances (id,tenant_id,agent_definition_id,status,lifecycle_state,last_activity_at,last_heartbeat_at,updated_at,created_at,lifecycle_policy,runtime_mode,config_override) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('audit','tenant','def','active','ready',old,old,old,old,JSON.stringify({maxTtlMs:3600000,idleTimeoutMs:900000,maxBudgetCents:100}),'ephemeral','{}');});
+afterAll(()=>db.close());
+test('real SQL renewal/readback preserves identity, original lifetime and policy',async()=>{const row=await registry.renewInstanceIdleLease('audit','tenant');expect(row?.lifecycleState).toBe('ready');expect(row?.status).toBe('active');expect(row?.lastActivityAt).not.toBe(old);expect(row?.createdAt).toBe(old);expect(row?.lifecyclePolicy).toEqual({maxTtlMs:3600000,idleTimeoutMs:900000,maxBudgetCents:100});expect(row).toEqual(await registry.getInstanceRuntime('audit','tenant'));});
+for(const state of ['retired','running','stopped','paused'])test('real SQL refuses concurrent '+state+' without timestamp mutation',async()=>{beforeUpdate=()=>db.prepare('UPDATE agent_instances SET lifecycle_state=? WHERE id=?').run(state,'audit');expect(await registry.renewInstanceIdleLease('audit','tenant')).toBeNull();const row=await registry.getInstanceRuntime('audit','tenant');expect(row?.lifecycleState).toBe(state);expect(row?.lastActivityAt).toBe(old);expect(row?.lastHeartbeatAt).toBe(old);expect(row?.updatedAt).toBe(old);});
+test('real SQL refuses inactive status without touching timestamps',async()=>{beforeUpdate=()=>db.prepare('UPDATE agent_instances SET status=? WHERE id=?').run('paused','audit');expect(await registry.renewInstanceIdleLease('audit','tenant')).toBeNull();expect((await registry.getInstanceRuntime('audit','tenant'))?.lastActivityAt).toBe(old);});
+test('real SQL ownership change cannot touch old tenant row',async()=>{beforeUpdate=()=>db.prepare('UPDATE agent_instances SET tenant_id=? WHERE id=?').run('other','audit');expect(await registry.renewInstanceIdleLease('audit','tenant')).toBeNull();expect((await registry.getInstanceRuntime('audit','other'))?.lastActivityAt).toBe(old);});
+test('foreign tenant and absent identity rejected',async()=>{expect(await registry.renewInstanceIdleLease('audit','foreign')).toBeNull();expect(await registry.renewInstanceIdleLease('missing','tenant')).toBeNull();expect((await registry.getInstanceRuntime('audit','tenant'))?.lastActivityAt).toBe(old);});

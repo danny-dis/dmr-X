@@ -2,6 +2,8 @@ import { Minimize2, Save, RotateCcw, RefreshCw, BarChart3 } from 'lucide-react';
 import * as React from 'react';
 
 import { PageHeader, PageContainer } from '@/components/layout';
+import { CompressionBudgetCard } from '@/components/domain/CompressionBudgetCard';
+import { CompressionStudio } from './CompressionStudio';
 import { Badge } from '@/components/primitives/Badge';
 import { Button } from '@/components/primitives/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/primitives/Card';
@@ -77,7 +79,7 @@ export function CompressionPage() {
     }
   };
 
-  const dirty = JSON.stringify(form) !== JSON.stringify(config.data);
+  const dirty = Boolean(config.data) && JSON.stringify(form) !== JSON.stringify(config.data);
 
   const formatNumber = (n: number) => n.toLocaleString();
   const formatPercent = (n: number) => `${(n * 100).toFixed(1)}%`;
@@ -86,7 +88,7 @@ export function CompressionPage() {
     <PageContainer>
       <PageHeader
         title="Compression"
-        description="Configure Headroom context compression to reduce token costs and latency"
+        description="Preview local compression and inspect quota provenance; live settings remain separate"
         icon={<Minimize2 className="size-5" />}
         actions={
           <>
@@ -108,6 +110,15 @@ export function CompressionPage() {
       />
 
       <div className="mt-5">
+        <Tabs defaultValue="studio">
+          <TabsList aria-label="Compression tools" className="h-auto max-w-full flex-wrap">
+            <TabsTrigger value="studio">Studio</TabsTrigger>
+            <TabsTrigger value="budgets">Budgets &amp; risk</TabsTrigger>
+            <TabsTrigger value="configuration">Live configuration</TabsTrigger>
+          </TabsList>
+          <TabsContent value="studio"><CompressionStudio /></TabsContent>
+          <TabsContent value="budgets"><CompressionBudgetCard /></TabsContent>
+          <TabsContent value="configuration">
         <DataState
           data={config.data}
           isLoading={config.isLoading}
@@ -266,6 +277,8 @@ export function CompressionPage() {
             </Tabs>
           )}
         </DataState>
+          </TabsContent>
+        </Tabs>
       </div>
     </PageContainer>
   );

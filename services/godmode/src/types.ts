@@ -57,6 +57,8 @@ export interface GodmodeChatRequest {
   /** OpenAI-format tool definitions, forwarded verbatim to the G0DM0D3 relay. */
   tools?: any[];
   tool_choice?: any;
+  /** Local nonstream fetch budget; never sent to the relay. */
+  timeoutMs?: number;
   /** Enable GODMODE system prompt injection */
   godmode?: boolean;
   /** Custom system prompt to replace GODMODE */
