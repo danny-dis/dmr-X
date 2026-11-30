@@ -119,7 +119,9 @@ describe('GodmodeService chatStreamFull stream lifetime', () => {
     })));
     const service = await serviceFor(fetchMock);
     const signal = new AbortController().signal;
-    for await (const _chunk of service.chatStreamFull({ model: 'fixture-model', messages: [{ role: 'user', content: 'hi' }] }, { signal, timeoutMs: 50 })) {}
+    for await (const _chunk of service.chatStreamFull({ model: 'fixture-model', messages: [{ role: 'user', content: 'hi' }] }, { signal, timeoutMs: 50 })) {
+      // Drain the stream before inspecting the captured upstream request.
+    }
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(JSON.parse(String(init.body))).not.toHaveProperty('signal');
     expect(JSON.parse(String(init.body))).not.toHaveProperty('timeoutMs');

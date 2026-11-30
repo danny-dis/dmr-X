@@ -267,6 +267,7 @@ function setupGeminiMcp(baseUrl: string, apiKey: string): SetupStep {
 export function createSetupCommand(): Command {
   return new Command('setup')
     .description('Configure AI agent tools to use DMR-X')
+    .option('--all', 'Configure all supported clients')
     .option('--claude', 'Configure Claude Code')
     .option('--opencode', 'Configure opencode')
     .option('--codex', 'Configure Codex CLI')
@@ -277,11 +278,11 @@ export function createSetupCommand(): Command {
     .action(async (opts) => {
       const baseUrl = opts.baseUrl || process.env.DMRX_API_BASE_URL || 'http://localhost:3000/v1';
       const apiKey = opts.apiKey || process.env.DMRX_API_KEY || '';
-      const hasClaude = opts.claude;
-      const hasOpencode = opts.opencode;
-      const hasCodex = opts.codex;
-      const hasCursor = opts.cursor;
-      const hasGemini = opts.gemini;
+      const hasClaude = opts.all || opts.claude;
+      const hasOpencode = opts.all || opts.opencode;
+      const hasCodex = opts.all || opts.codex;
+      const hasCursor = opts.all || opts.cursor;
+      const hasGemini = opts.all || opts.gemini;
       const hasAny = hasClaude || hasOpencode || hasCodex || hasCursor || hasGemini;
 
       console.log();

@@ -54,10 +54,12 @@ function StatTileSkeleton({ label, icon, tone }: { label: string; icon: React.Re
 }
 
 export function RuntimePage() {
-  const { data: health, isLoading: healthLoading } = useHealth();
+  const { data: health, isLoading: healthLoading, isError: healthError } = useHealth();
   const instances = useAgentInstances();
   const liveStats = useLiveStore((s) => s.stats);
   const connection = useLiveStore((s) => s.connection);
+  const instanceDataError = instances.data == null ? instances.error : undefined;
+  const instanceDataIsStale = instances.data != null && (instances.isError || instances.isStale);
 
   // Compute runtime stats from instances
   const stats = React.useMemo(() => {
@@ -68,7 +70,7 @@ export function RuntimePage() {
     const totalCost = items.reduce((sum, i) => sum + i.costCents24h, 0) / 100;
     const totalRuns = items.reduce((sum, i) => sum + i.executionCount, 0);
     return {
-      total: items.length,
+      total: instances.data?.total ?? (instances.data ? items.length : null),
       active: active.length,
       paused: paused.length,
       failed: failed.length,
@@ -77,11 +79,45 @@ export function RuntimePage() {
     };
   }, [instances.data]);
 
-  const systemStatus = health?.status === 'ok' || health?.status === 'operational'
-    ? 'Operational'
-    : health?.status === 'degraded'
-      ? 'Degraded'
-      : 'Unknown';
+  const gatewayStatus = (() => {
+    if (healthLoading && !health) {
+      return { label: 'Gateway: Checking health', tone: 'muted' as const, icon: <Loader2 className="size-3 animate-spin" aria-hidden /> };
+    }
+    if (healthError && !health) {
+      return { label: 'Gateway: Health unavailable', tone: 'warning' as const, icon: <AlertTriangle className="size-3" aria-hidden /> };
+    }
+
+    const status = health?.status;
+    const label = status === 'ok' || status === 'operational'
+      ? 'Operational'
+      : status === 'degraded'
+        ? 'Degraded'
+        : status === 'maintenance'
+          ? 'Maintenance'
+          : status === 'outage'
+            ? 'Outage'
+            : status === 'no_providers'
+              ? 'No providers'
+              : 'Unknown';
+    const tone = label === 'Operational'
+      ? 'success'
+      : label === 'Degraded' || label === 'Maintenance'
+        ? 'warning'
+        : label === 'Outage' || label === 'No providers'
+          ? 'danger'
+          : 'muted';
+    const stale = healthError && health != null;
+
+    return {
+      label: `Gateway: ${label}${stale ? ' · stale' : ''}`,
+      tone: stale ? 'warning' as const : tone as 'success' | 'warning' | 'danger' | 'muted',
+      icon: stale || label === 'Degraded' || label === 'Maintenance' || label === 'Outage' || label === 'No providers'
+        ? <AlertTriangle className="size-3" aria-hidden />
+        : label === 'Operational'
+          ? <CheckCircle2 className="size-3" aria-hidden />
+          : <Activity className="size-3" aria-hidden />,
+    };
+  })();
 
   return (
     <PageContainer size="wide">
@@ -94,8 +130,8 @@ export function RuntimePage() {
             <Badge tone={connection === 'open' ? 'success' : 'muted'} size="md" icon={<Activity className="size-3" aria-hidden />}>
               {connection === 'open' ? 'Live' : connection === 'connecting' ? 'Connecting…' : 'Polling'}
             </Badge>
-            <Badge tone="success" size="md" icon={<CheckCircle2 className="size-3" aria-hidden />}>
-              {systemStatus}
+            <Badge tone={gatewayStatus.tone} size="md" icon={gatewayStatus.icon}>
+              {gatewayStatus.label}
             </Badge>
             <Button variant="secondary" size="sm" asChild>
               <Link to="/agents">
@@ -107,43 +143,42 @@ export function RuntimePage() {
         }
       />
 
+      {instanceDataIsStale && (
+        <p role="status" className="mt-3 text-xs text-warning">
+          Instance data may be stale; showing the last loaded values.
+        </p>
+      )}
+
       {/* ── KPI row ── */}
       <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
         <DataState
           data={instances.data?.items}
           isLoading={instances.isLoading}
-          error={instances.error}
+          error={instanceDataError}
           onRetry={() => instances.refetch()}
-          loading={
-            <>
-              <StatTileSkeleton label="Running Instances" icon={<Cpu className="size-3.5" />} tone="success" />
-              <StatTileSkeleton label="Active Tasks" icon={<Zap className="size-3.5" />} tone="primary" />
-            </>
-          }
+          loading={<StatTileSkeleton label="Running Instances" icon={<Cpu className="size-3.5" />} tone="success" />}
         >
           {() => (
-            <>
-              <StatTile
-                label="Running Instances"
-                value={stats.active}
-                icon={<Cpu className="size-3.5" />}
-                tone="success"
-                hint={`${stats.total} total · ${stats.paused} paused`}
-              />
-              <StatTile
-                label="Active Tasks"
-                value={stats.active}
-                icon={<Zap className="size-3.5" />}
-                tone="primary"
-                hint="In-flight executions"
-              />
-            </>
+            <StatTile
+              label="Running Instances"
+              value={stats.active}
+              icon={<Cpu className="size-3.5" />}
+              tone="success"
+              hint={`${stats.total ?? '—'} total · ${stats.paused} paused`}
+            />
           )}
         </DataState>
+        <StatTile
+          label="Active Tasks"
+          value="Unavailable"
+          icon={<Zap className="size-3.5" />}
+          tone="default"
+          hint="In-flight execution count unavailable from the current API"
+        />
         <DataState
           data={instances.data?.items}
           isLoading={instances.isLoading}
-          error={instances.error}
+          error={instanceDataError}
           onRetry={() => instances.refetch()}
           loading={<StatTileSkeleton label="Total Runs" icon={<Activity className="size-3.5" />} tone="accent" />}
         >
@@ -160,7 +195,7 @@ export function RuntimePage() {
         <DataState
           data={instances.data?.items}
           isLoading={instances.isLoading}
-          error={instances.error}
+          error={instanceDataError}
           onRetry={() => instances.refetch()}
           loading={<StatTileSkeleton label="Cost (24h)" icon={<DollarSign className="size-3.5" />} tone="warning" />}
         >
@@ -180,7 +215,7 @@ export function RuntimePage() {
       <div className="mt-5">
         <Tabs defaultValue="instances">
           <TabsList>
-            <TabsTrigger value="instances">Instances ({stats.total})</TabsTrigger>
+            <TabsTrigger value="instances">Instances ({stats.total ?? '—'})</TabsTrigger>
             <TabsTrigger value="runs">Runs</TabsTrigger>
             <TabsTrigger value="events">Events</TabsTrigger>
           </TabsList>
@@ -190,7 +225,7 @@ export function RuntimePage() {
               <DataState
                 data={instances.data?.items}
                 isLoading={instances.isLoading}
-                error={instances.error}
+                error={instanceDataError}
                 onRetry={() => instances.refetch()}
                 skeletonRows={3}
                 empty={{

@@ -27,7 +27,13 @@ vi.mock('@dmr-x/agent-runtime', () => ({
     evaluateExecution: vi.fn(async () => {}), recordExecution: vi.fn(async () => {}),
   },
   agentSessionStore: {
-    locks: new Map(), claim: vi.fn(() => ({ outcome: 'claimed' })), get: vi.fn(() => fixture.persisted),
+    locks: new Map(), claim: vi.fn((input: any) => ({ outcome: 'claimed', owner: {
+      tenantId: input.tenantId, agentInstanceId: input.instanceId, agentDefinitionId: input.agentDefinitionId,
+    } })), get: vi.fn(() => fixture.persisted),
+    getOwnership: vi.fn((conversationId: string) => fixture.persisted?.id === conversationId ? {
+      tenantId: fixture.persisted.tenantId, agentInstanceId: fixture.persisted.agentInstanceId,
+      agentDefinitionId: fixture.persisted.agentDefinitionId,
+    } : null),
     upsert: (...args: unknown[]) => fixture.upsert(...args), persistRunSteps: vi.fn(),
   },
 }));
@@ -111,7 +117,7 @@ function assertTelemetry(outcome: typeof outcomes[number], evaluate: boolean) {
 
 describe('agent resume HTTP response contract', () => {
   it.each(outcomes)('returns $label status, flags and resumed segment evidence', async (outcome) => {
-    fixture.persisted = { agentInstanceId: 'instance-1', agentDefinitionId: 'definition-1', metadata: { loadedSkillIds: '[]' }, state: { id: 'conversation-1', messages: [], status: 'interrupted', createdAt: 1, updatedAt: 1 } };
+    fixture.persisted = { id: 'conversation-1', tenantId: 'tenant-1', agentInstanceId: 'instance-1', agentDefinitionId: 'definition-1', metadata: { loadedSkillIds: '[]' }, state: { id: 'conversation-1', messages: [], status: 'interrupted', createdAt: 1, updatedAt: 1 } };
     setOutcome(outcome);
     const response = await app.inject({ method: 'POST', url: '/v1/agents/instance-1/chat/conversation-1/resume', payload: { messages: [{ role: 'user', content: 'continue' }] } });
     expect(response.statusCode).toBe(200); const body = response.json(); assertState(body, outcome);

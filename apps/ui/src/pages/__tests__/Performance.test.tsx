@@ -106,7 +106,7 @@ describe('PerformancePage', () => {
     expect(screen.getByRole('link', { name: 'Requests' })).toHaveAttribute('href', '/requests');
     expect(screen.getByRole('link', { name: 'Routing' })).toHaveAttribute('href', '/routing');
     expect(screen.getByRole('link', { name: 'Costs' })).toHaveAttribute('href', '/cost');
-    expect(screen.getByRole('link', { name: 'Health' })).toHaveAttribute('href', '/health');
+    expect(screen.getByRole('link', { name: 'Health' })).toHaveAttribute('href', '/system-health');
   });
 
   it('labels the dashboard latency as a calendar-day average', () => {

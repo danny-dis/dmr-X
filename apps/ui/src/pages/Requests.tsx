@@ -89,7 +89,7 @@ export function RequestsPage() {
               <Link to="/cost">Costs</Link>
             </Button>
             <Button variant="ghost" size="sm" asChild>
-              <Link to="/health">Health</Link>
+              <Link to="/system-health">Health</Link>
             </Button>
             <Toggle pressed={liveMode} onPressedChange={useUIStore.getState().setLiveMode}>
               <Activity className="size-3" />

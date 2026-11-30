@@ -18,22 +18,15 @@ import { Input } from '@/components/primitives/Input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/primitives/Select';
 import { toast } from '@/components/primitives/Toast';
 import { Admin } from '@/lib/admin';
-import { useDiscoverProviderModels } from '@/lib/queries/usage';
+import { useDiscoverProviderModels, type VerifyBatchResult } from '@/lib/queries/usage';
 import { keys } from '@/lib/queryClient';
 import type { ApiCatalogEntry } from '@/types/api';
 
 type Step = 'enter' | 'discovering' | 'done';
 
 /**
- * Add a free provider key and discover what it unlocks.
- *
- * This is the flow the product promised and never wired: entering a key on the
- * free-tier page should make the router aware of that provider's free models.
- * Two endpoints already existed for it and were called by nothing —
- * `/providers/:id/discover` (list the key's real models) and
- * `/providers/:id/verify-free-batch` (probe which are genuinely free rather
- * than trusting a stale catalog). Activation now chains straight into both,
- * and the result is reported instead of leaving the operator guessing.
+ * Add a key, discover models and show catalog/metadata check outcomes.
+ * Discovery and key labels do not establish account billing entitlement.
  */
 export function DiscoverKeyDialog({
   open,
@@ -48,8 +41,7 @@ export function DiscoverKeyDialog({
   const [result, setResult] = React.useState<{
     provider: string;
     discovered: number;
-    free: number;
-    paid: number;
+    verified: VerifyBatchResult | null;
     verifyError: string | null;
   } | null>(null);
 
@@ -74,8 +66,7 @@ export function DiscoverKeyDialog({
     setStep('discovering');
 
     try {
-      // 1. Store the key against the provider, tagged as a free-tier key so
-      //    the router's free meta-models can select it.
+      // 1. Preserve the requested free-tier label, which is not billing proof.
       const activated = await Admin.activateProvider({
         template_id: templateId,
         api_key: apiKey.trim(),
@@ -86,15 +77,14 @@ export function DiscoverKeyDialog({
       const providerId = activated.provider?.id;
       if (!providerId) throw new Error('Provider was created but returned no id');
 
-      // 2. Discover + verify. Verification can fail on provider rate limits
-      //    without invalidating discovery, so it is reported separately.
+      // 2. Keep discovery success separate from pricing/availability checks,
+      //    including unverified results and per-model or request-level failures.
       const { discovered, verified, verifyError } = await discover.mutateAsync(providerId);
 
       setResult({
         provider: discovered.provider,
         discovered: discovered.discovered,
-        free: verified?.freeCount ?? 0,
-        paid: verified?.paidCount ?? 0,
+        verified,
         verifyError,
       });
       setStep('done');
@@ -122,8 +112,8 @@ export function DiscoverKeyDialog({
         <DialogHeader>
           <DialogTitle>Add a free-tier key</DialogTitle>
           <DialogDescription>
-            DMR-X will ask the provider which models the key can reach, then probe each one to
-            confirm it is genuinely free before routing to it.
+            Discover models and check catalog pricing and metadata availability.
+            These checks do not confirm free account access or guarantee routing.
           </DialogDescription>
         </DialogHeader>
 
@@ -132,25 +122,37 @@ export function DiscoverKeyDialog({
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-sm text-success">
                 <CheckCircle2 className="size-4" aria-hidden />
-                Connected to {result.provider}
+                Discovery complete for {result.provider}
               </div>
-              <div className="grid grid-cols-3 gap-3 rounded-lg border border-border bg-surface-2 p-3">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-surface-2 p-3 sm:grid-cols-3">
                 <Stat label="Discovered" value={result.discovered} />
-                <Stat label="Verified free" value={result.free} tone="success" />
-                <Stat label="Paid" value={result.paid} tone="muted" />
+                {result.verified && (
+                  <>
+                    <Stat label="Verified free" value={result.verified.freeCount} tone={result.verified.freeCount > 0 ? 'success' : 'muted'} />
+                    <Stat label="Catalog paid/subscription" value={result.verified.paidCount} tone="muted" />
+                    <Stat label="Check errors" value={result.verified.errorCount} tone="muted" />
+                    <Stat label="Unverified" value={result.verified.unverifiedCount} tone="muted" />
+                  </>
+                )}
               </div>
+              <p role="alert" className="text-xs text-warning">
+                Account billing entitlement is not established by these checks.
+                Catalog pricing and metadata access do not guarantee free access or routing.
+              </p>
               {result.verifyError ? (
                 <p className="text-xs text-warning">
-                  Models were discovered, but the free-tier probe did not finish:{' '}
-                  {result.verifyError}. They are classified from the catalog, which can be stale —
-                  re-run verification from the provider page.
+                  Models were discovered, but pricing and availability checks did not finish:{' '}
+                  {result.verifyError}. Discovery results remain available; check counts are unavailable.
                 </p>
-              ) : (
-                <p className="text-xs text-fg-muted">
-                  The {result.free} verified free model{result.free === 1 ? '' : 's'}{' '}
-                  {result.free === 1 ? 'is' : 'are'} now selectable by the <code>free</code> and{' '}
-                  <code>auto-free</code> meta-models.
-                </p>
+              ) : null}
+              {result.verified?.models.some((model) => model.error) && (
+                <ul aria-label="Model check errors" className="space-y-1 text-xs text-warning">
+                  {result.verified.models.filter((model) => model.error).map((model) => (
+                    <li key={model.modelId}>
+                      <span className="font-medium">{model.modelId}</span>: {model.error}
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           ) : (
@@ -183,7 +185,7 @@ export function DiscoverKeyDialog({
                   placeholder="sk-…"
                 />
                 <FieldDescription>
-                  Stored encrypted and tagged as a free-tier key.
+                  Stored encrypted and tagged as a free-tier key. This label does not verify billing entitlement.
                 </FieldDescription>
               </Field>
 
@@ -193,7 +195,7 @@ export function DiscoverKeyDialog({
                   aria-live="polite"
                 >
                   <Loader2 className="size-4 animate-spin" aria-hidden />
-                  Discovering models and verifying which are free. This can take a minute for
+                  Discovering models and checking metadata availability. This can take a minute for
                   providers with large catalogues.
                 </div>
               )}

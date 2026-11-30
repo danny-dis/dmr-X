@@ -16,6 +16,7 @@ import type { UnifiedRequest, UnifiedResponse } from '@dmr-x/core';
 
 import { markAdmittedAgentRequest, preflightModelRun } from '../../apps/gateway/src/lib/agent-admission.js';
 import { runAgentChatLoop } from '../../apps/gateway/src/routes/agent-chat-loop.js';
+import { registerToolHandler } from '../../apps/gateway/src/routes/tools.routes.js';
 import { createInitialState } from '../../packages/utils/src/index.js';
 import {
   wrapAccountedExecutor,
@@ -493,18 +494,20 @@ async function runAuxiliaryScenario(options: {
   return { result: await runAgentChatLoop(args), router };
 }
 
-async function runTerminalScenario(phase: 'summary' | 'recovery', second: UnifiedResponse | Error) {
+async function runTerminalScenario(phase: 'summary' | 'recovery', second: UnifiedResponse | Error, route = vi.fn()) {
   const conversation = createInitialState('terminal-conv');
   conversation.messages = [{ role: 'user', content: 'hello' }];
   const first = makeResponse({ message: phase === 'summary' ? {
     role: 'assistant', content: '',
-    tool_calls: [{ id: 'pending', type: 'function', function: { name: 'unknown', arguments: '{}' } }],
+    tool_calls: [{ id: 'executed', type: 'function', function: { name: 'terminal_fixture', arguments: '{}' } }],
   } : { role: 'assistant', content: '<thought>hidden</thought>' } });
-  const route = vi.fn().mockResolvedValueOnce({ response: first });
+  registerToolHandler('terminal_fixture', async () => ({ checked: true }));
+  route.mockResolvedValueOnce({ response: first });
+  if (phase === 'summary') route.mockResolvedValueOnce({ response: makeResponse({ message: { role: 'assistant', content: '<thought>hidden</thought>' } }) });
   if (second instanceof Error) route.mockRejectedValueOnce(second);
   else route.mockResolvedValueOnce({ response: second });
   return runAgentChatLoop({
-    conversation, maxSteps: 1, model: 'prov-a/model-a', agentTools: [], agentToolDefs: [], body: {},
+    conversation, maxSteps: 4, model: 'prov-a/model-a', agentTools: [], agentToolDefs: [], body: {}, freeOnly: true,
     requestId: 'terminal', tenant: { id: 'tenant-1', name: 'tenant-1' },
     router: { route, getCandidates: () => [], getEffectiveCostFilter: () => 'all' },
     context: { definition: {} }, stream: false, onStreamEvent: () => {},
@@ -533,14 +536,60 @@ describe('agent terminal accounting', () => {
     expect(route).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['summary', 'recovery'] as const)('propagates %s settlement failure', async (phase) => {
-    const error = new InferenceSettlementError(new Error('ledger unavailable'));
-    await expect(runTerminalScenario(phase, error)).rejects.toBe(error);
+  it('does not dispatch or count a queued settlement error beyond a pending-tool cap', async () => {
+    const conversation = createInitialState('terminal-cap');
+    const pending = { id: 'pending', type: 'function', function: { name: 'terminal_fixture', arguments: '{}' } };
+    const first = makeResponse({ message: { role: 'assistant', content: '', tool_calls: [pending] } });
+    const error = new InferenceSettlementError(new Error('undispatched settlement'));
+    const route = vi.fn().mockResolvedValueOnce({ response: first }).mockRejectedValueOnce(error);
+    const result = await runAgentChatLoop({ conversation, maxSteps: 1, model: 'prov-a/model-a',
+      agentTools: [], agentToolDefs: [], body: {}, freeOnly: true,
+      requestId: 'terminal-cap', tenant: { id: 'tenant-1', name: 'tenant-1' },
+      router: { route }, context: { definition: {} }, stream: false, onStreamEvent: () => {},
+      buildSystemPrompt: async () => 'system', agentDefinition: { id: 'def-1', name: 'test', tenantId: 'tenant-1', allowedTools: [] },
+      loadedSkillIds: [], runtime: {}, holdId: 'terminal-hold' } as any);
+    expect(route).toHaveBeenCalledTimes(1);
+    expect(isTrustedExternalAccounting(route.mock.calls[0][0])).toBe(true);
+    expect(route.mock.calls[0][0].metadata.freeTierStrategy).toBe('free_only');
+    expect(conversation.status).toBe('interrupted');
+    expect(result.allSteps[0].tool_calls).toEqual([pending]);
+    expect(result.allSteps[0].tool_results).toEqual([]);
+    expect(JSON.parse((conversation.messages.at(-1) as any).content)).toMatchObject({ executed: false });
+    expect(result.totalTokensUsed).toBe(7);
+    expect(result.totalPromptTokens).toBe(3);
+    expect(result.totalCompletionTokens).toBe(4);
+    expect(result.totalCost).toBe(0);
+    expect(result.finalUsage).toEqual(first.usage);
   });
 
-  it('counts final-summary usage even if the provider returns no text', async () => {
-    const result = await runTerminalScenario('summary', makeResponse({ message: { role: 'assistant', content: '' } }));
-    expect(result.totalTokensUsed).toBe(14);
+  it.each(['summary', 'recovery'] as const)('propagates actually dispatched %s settlement failure', async (phase) => {
+    const error = new InferenceSettlementError(new Error('ledger unavailable'));
+    const route = vi.fn();
+    await expect(runTerminalScenario(phase, error, route)).rejects.toBe(error);
+    expect(route).toHaveBeenCalledTimes(phase === 'summary' ? 3 : 2);
+    for (const [request] of route.mock.calls) {
+      expect(isTrustedExternalAccounting(request)).toBe(true);
+      expect(request.metadata.freeTierStrategy).toBe('free_only');
+    }
+    expect(route.mock.calls.at(-1)![0].tools == null || route.mock.calls.at(-1)![0].tools.length === 0).toBe(true);
+  });
+
+  it('counts actually dispatched empty recovery usage and retains completed tool evidence', async () => {
+    const route = vi.fn();
+    const lastUsage = { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7, cost: 0.002 };
+    const result = await runTerminalScenario('summary', makeResponse({ message: { role: 'assistant', content: '' }, usage: lastUsage }), route);
+    expect(route).toHaveBeenCalledTimes(3);
+    for (const [request] of route.mock.calls) {
+      expect(isTrustedExternalAccounting(request)).toBe(true);
+      expect(request.metadata.freeTierStrategy).toBe('free_only');
+    }
+    expect(route.mock.calls[2][0].tools == null || route.mock.calls[2][0].tools.length === 0).toBe(true);
+    expect(result.allSteps[0].tool_results[0].result).toEqual({ checked: true });
+    expect(result.totalTokensUsed).toBe(21);
+    expect(result.totalPromptTokens).toBe(9);
+    expect(result.totalCompletionTokens).toBe(12);
+    expect(result.totalCost).toBeCloseTo(0.002);
+    expect(result.finalUsage).toEqual(lastUsage);
   });
 });
 

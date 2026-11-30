@@ -1,5 +1,7 @@
 import { ValidationError, ProviderUnavailableError } from '@dmr-x/core';
 import type { Router } from '@dmr-x/router';
+import type { Message as TokenizerMessage } from '@dmr-x/tokenizers';
+import { tokenizerRegistry } from '@dmr-x/tokenizers';
 import { generateRequestId, logger } from '@dmr-x/utils';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -239,6 +241,85 @@ async function handleGenerateContent(
     return convertUnifiedResponseToGemini(response);
 }
 
+// Count only parts the existing converter and tokenizer both represent.
+// Generation keeps its broader schema; unsupported count inputs must not
+// silently disappear into an apparently complete total.
+const GeminiCountTextPartSchema = GeminiPartSchema.options[0]
+  .extend({ thought: z.literal(false).optional() }).strict();
+const GeminiCountContentSchema = GeminiContentSchema.extend({
+  role: GeminiContentSchema.shape.role.default('user'),
+  parts: z.array(z.union([
+    GeminiCountTextPartSchema,
+    GeminiPartSchema.options[2].extend({
+      functionResponse: GeminiPartSchema.options[2].shape.functionResponse.strict(),
+    }).strict(),
+  ])).min(1),
+}).strict().refine(
+  content => content.role !== 'function' || content.parts.every(part => 'functionResponse' in part),
+  'Function-role content must contain function responses',
+);
+const GeminiCountGenerationRequestSchema = GeminiGenerateContentRequestSchema.extend({
+  model: z.string().optional(),
+  contents: z.array(GeminiCountContentSchema).min(1),
+  systemInstruction: GeminiContentSchema.extend({
+    role: GeminiContentSchema.shape.role.default('user'),
+    parts: z.array(GeminiCountTextPartSchema).min(1),
+  }).strict().optional(),
+  tools: GeminiGenerateContentRequestSchema.shape.tools.unwrap().max(0).optional(),
+}).strict();
+// Native contract: https://aistudio.google.com/api-reference/tokens/count-tokens
+// The flat and wrapped forms are mutually exclusive.
+const GeminiCountTokensRequestSchema = z.union([
+  z.object({ generateContentRequest: GeminiCountGenerationRequestSchema }).strict(),
+  GeminiCountGenerationRequestSchema,
+]);
+
+async function handleCountTokens(
+  request: any,
+  opts: { model: string },
+): Promise<unknown> {
+  const parsed = GeminiCountTokensRequestSchema.safeParse(request.body);
+  if (!parsed.success) {
+    throw new ValidationError('Invalid Gemini countTokens request', {
+      errors: parsed.error.errors,
+    });
+  }
+
+  const generationRequest =
+    'generateContentRequest' in parsed.data
+      ? parsed.data.generateContentRequest
+      : parsed.data;
+
+  const hasContent = generationRequest.contents.some(content => content.parts.some(
+    part => 'functionResponse' in part || ('text' in part && part.text.trim().length > 0),
+  )) || generationRequest.systemInstruction?.parts.some(part => part.text.trim().length > 0);
+  if (!hasContent) {
+    throw new ValidationError('Gemini countTokens requires nonempty text or function responses');
+  }
+
+  const requestId = generateRequestId();
+  const converted = convertGeminiRequestToUnified(generationRequest, {
+    requestId,
+    apiFormat: 'gemini',
+  });
+
+  const tokenizer = tokenizerRegistry.get(opts.model);
+  const messages = (converted.messages ?? []) as unknown as TokenizerMessage[];
+  const totalTokens = tokenizer.countMessageTokens(messages);
+
+  logger.debug(
+    { requestId, model: opts.model, totalTokens, tokenizer: tokenizer.family },
+    'Gemini countTokens estimated locally',
+  );
+
+  return {
+    totalTokens,
+    tokenizerUsed: tokenizer.family,
+    // Even a non-heuristic local family is not Google's model-native count.
+    estimated: true,
+  };
+}
+
 export async function geminiRoutes(server: FastifyInstance): Promise<void> {
   // Encapsulated error handler: non-streaming failures on the DMR-X
   // `/gemini/generateContent` path are serialized in the Gemini wire format
@@ -304,6 +385,10 @@ export async function geminiNativeRoutes(server: FastifyInstance): Promise<void>
     const model = decodeURIComponent(segment.slice(0, sep));
     const action = segment.slice(sep + 1);
 
+    if (action === 'countTokens') {
+      return handleCountTokens(request, { model });
+    }
+
     if (action !== 'generateContent' && action !== 'streamGenerateContent') {
       // Gemini wire shape (`{ error: { code, message, status } }`), not the
       // gateway-wide shape — real SDKs read error.code / error.status.
@@ -311,7 +396,7 @@ export async function geminiNativeRoutes(server: FastifyInstance): Promise<void>
       return {
         error: {
           code: 404,
-          message: `Unsupported Gemini action "${action}". Supported: generateContent, streamGenerateContent.`,
+          message: `Unsupported Gemini action "${action}". Supported: generateContent, streamGenerateContent, countTokens.`,
           status: 'NOT_FOUND',
         },
       };

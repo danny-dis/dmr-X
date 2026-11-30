@@ -4,6 +4,8 @@ import { getDb } from '../../packages/db/src/client.js';
 import { openIsolatedTestDb } from './isolated-db.js';
 import { createInitialState } from '../../packages/utils/src/index.js';
 import { runAgentChatLoop } from '../../apps/gateway/src/routes/agent-chat-loop.js';
+import { registerToolHandler } from '../../apps/gateway/src/routes/tools.routes.js';
+import { isTrustedExternalAccounting } from '../../services/router/src/inference-accounting.js';
 
 /**
  * Regression: a step-limited agent run returned the GATEWAY's placeholder text
@@ -21,9 +23,8 @@ import { runAgentChatLoop } from '../../apps/gateway/src/routes/agent-chat-loop.
  * placeholder — while the 7 agents that answered directly returned 972-7479
  * characters of real prose. "0 empty replies" was a measurement artifact.
  *
- * The fix issues ONE final summarisation turn with tools withheld, so the reply
- * is the model's own words. These tests pin that behaviour, and pin that the
- * placeholder is only ever a last resort — clearly marked as gateway output.
+ * The historical post-cap summary was superseded by a runtime interruption
+ * receipt. Real tools-withheld recovery is tested with admitted headroom below.
  */
 
 const TENANT = { id: 'tenant-summary', name: 'tenant-summary' };
@@ -101,6 +102,7 @@ const PLACEHOLDER_PREFIX = '[dmr-x] No agent output produced';
 describe('agent-chat-loop: final summary turn on step limit', () => {
   beforeAll(async () => {
     testDb = await openIsolatedTestDb('dmrx-final-summary-');
+    registerToolHandler('test_tool', async () => ({ evidence: 'observed fixture result' }));
   });
 
   beforeEach(() => {
@@ -116,104 +118,85 @@ describe('agent-chat-loop: final summary turn on step limit', () => {
     await testDb.close();
   });
 
-  it('asks the model for a real answer instead of returning a placeholder', async () => {
-    // Two pure tool-call turns exhaust maxSteps=2 with no prose ever produced.
-    // The loop must then make a THIRD call — the summarisation turn — and return
-    // its text as the reply.
-    const route = vi
-      .fn()
-      .mockResolvedValueOnce({ response: toolCallTurn('call_0') })
-      .mockResolvedValueOnce({ response: toolCallTurn('call_1') })
-      .mockResolvedValueOnce({ response: textTurn('The endpoint rate-limits after 5 attempts.') });
+  it.each(['answer', 'error'])('does not dispatch a queued %s after the hard pending-tool cap', async (queued) => {
+    const first = toolCallTurn('call_0');
+    first.message.content = 'Here is my finding already.';
+    const pendingTurn = toolCallTurn('call_1');
+    (first.usage as any).cost = 0.001;
+    (pendingTurn.usage as any).cost = 0.002;
+    const route = vi.fn().mockResolvedValueOnce({ response: first })
+      .mockResolvedValueOnce({ response: pendingTurn });
+    if (queued === 'answer') route.mockResolvedValueOnce({ response: textTurn('Unexecuted summary') });
+    else route.mockRejectedValueOnce(new Error('undispatched failure'));
+    const evaluateExecution = vi.fn().mockResolvedValue(null);
+    const args = buildLoopArgs({ router: { route } as any, maxSteps: 2,
+      runtime: { evaluateExecution } as any, executionId: 'fixture-execution' });
+    const result = await runAgentChatLoop(args);
+    expect(route).toHaveBeenCalledTimes(2);
+    expect(args.conversation.status).toBe('interrupted');
+    expect(result.lastResponseText).toBe('[dmr-x] Run interrupted: the tool-use step limit was reached. The final requested tool calls were not executed. Earlier model output and actual tool results remain in all_steps; pending calls are not proof of completed work.');
+    expect(result.lastResponseText).not.toContain('Here is my finding already.');
+    expect(result.allSteps).toHaveLength(2);
+    expect(result.allSteps[0].message.content).toBe('Here is my finding already.');
+    expect(result.allSteps[0].tool_results[0].result).toEqual({ evidence: 'observed fixture result' });
+    expect(result.allSteps[1].tool_calls[0].id).toBe('call_1');
+    expect(result.allSteps[1].tool_results).toEqual([]);
+    expect(args.conversation.messages.some((m: any) => m.role === 'assistant' && m.content === 'Here is my finding already.')).toBe(true);
+    const pending: any = args.conversation.messages.find((m: any) => m.role === 'tool' && m.tool_call_id === 'call_1');
+    expect(JSON.parse(pending.content)).toEqual({ executed: false, error: 'Tool call was not executed because the run reached its step limit.' });
+    expect(args.conversation.messages.some((m: any) => m.role === 'tool' && m.tool_call_id === 'call_0' && m.content.includes('observed fixture result'))).toBe(true);
+    expect(result.totalTokensUsed).toBe(10);
+    expect(result.totalPromptTokens).toBe(10);
+    expect(result.totalCompletionTokens).toBe(0);
+    expect(result.totalCost).toBeCloseTo(0.003);
+    expect(result.finalUsage).toEqual(pendingTurn.usage);
+    expect(evaluateExecution.mock.calls[0][1]).toMatchObject({ status: 'error', error: 'step_limit' });
+  });
 
-    const result = await runAgentChatLoop(
-      buildLoopArgs({ router: { route } as any, maxSteps: 2 }),
-    );
-
+  it('returns an actual tools-withheld recovery answer within admitted headroom and accounts all usage', async () => {
+    const route = vi.fn().mockResolvedValueOnce({ response: toolCallTurn('call_0') })
+      .mockResolvedValueOnce({ response: textTurn('<thought>hidden</thought>') })
+      .mockResolvedValueOnce({ response: textTurn('The observed fixture result is available.') });
+    const args = buildLoopArgs({ router: { route } as any, maxSteps: 4, holdId: 'fixture-hold', freeOnly: true,
+      agentToolDefs: [{ type: 'function', function: { name: 'test_tool', description: 't', parameters: {} } }] as any });
+    const result = await runAgentChatLoop(args);
     expect(route).toHaveBeenCalledTimes(3);
-    expect(result.lastResponseText).toBe('The endpoint rate-limits after 5 attempts.');
+    expect(route.mock.calls[0][0].tools).toHaveLength(1);
+    expect(route.mock.calls[2][0].tools == null || route.mock.calls[2][0].tools.length === 0).toBe(true);
+    for (const [request] of route.mock.calls) {
+      expect(isTrustedExternalAccounting(request)).toBe(true);
+      expect(request.metadata.freeTierStrategy).toBe('free_only');
+    }
+    expect(result.lastResponseText).toBe('The observed fixture result is available.');
     expect(result.lastResponseText).not.toContain(PLACEHOLDER_PREFIX);
+    expect(result.allSteps[0].tool_results[0].result).toEqual({ evidence: 'observed fixture result' });
+    expect(result.totalTokensUsed).toBe(35);
+    expect(result.totalPromptTokens).toBe(21);
+    expect(result.totalCompletionTokens).toBe(14);
+    expect(result.totalCost).toBe(0);
+    expect(result.finalUsage).toEqual(textTurn('answer').usage);
   });
 
-  it('withholds tools on the summary turn so the model cannot loop again', async () => {
-    const route = vi
-      .fn()
-      .mockResolvedValueOnce({ response: toolCallTurn('call_0') })
-      .mockResolvedValueOnce({ response: toolCallTurn('call_1') })
-      .mockResolvedValueOnce({ response: textTurn('Done.') });
-
-    await runAgentChatLoop(
-      buildLoopArgs({
-        router: { route } as any,
-        maxSteps: 2,
-        // Give the loop real tool defs so "withheld" is meaningful.
-        agentToolDefs: [
-          { type: 'function', function: { name: 'test_tool', description: 't', parameters: {} } },
-        ] as any,
-      }),
-    );
-
-    const summaryCall = route.mock.calls[2][0];
-    // Either absent or empty — what matters is that the summary request cannot
-    // produce another tool-call turn.
-    expect(summaryCall.tools == null || summaryCall.tools.length === 0).toBe(true);
-  });
-
-  it('counts the summary turn tokens toward the run total', async () => {
-    const route = vi
-      .fn()
-      .mockResolvedValueOnce({ response: toolCallTurn('call_0') })
-      .mockResolvedValueOnce({ response: toolCallTurn('call_1') })
-      .mockResolvedValueOnce({ response: textTurn('Summary.') });
-
-    const result = await runAgentChatLoop(
-      buildLoopArgs({ router: { route } as any, maxSteps: 2 }),
-    );
-
-    // 5 + 5 from the tool turns, plus 15 from the summary turn.
-    expect(result.totalTokensUsed).toBe(25);
-  });
-
-  it('falls back to a clearly-marked gateway placeholder if the summary turn fails', async () => {
-    const route = vi
-      .fn()
-      .mockResolvedValueOnce({ response: toolCallTurn('call_0') })
-      .mockResolvedValueOnce({ response: toolCallTurn('call_1') })
+  it('uses the marked fallback after an actually dispatched tools-withheld transport failure', async () => {
+    const route = vi.fn().mockResolvedValueOnce({ response: toolCallTurn('call_0') })
+      .mockResolvedValueOnce({ response: textTurn('<thought>hidden</thought>') })
       .mockRejectedValueOnce(new Error('provider exhausted'));
-
-    const result = await runAgentChatLoop(
-      buildLoopArgs({ router: { route } as any, maxSteps: 2 }),
-    );
-
-    // Never an empty string, but never mistakable for the agent's own answer.
+    const args = buildLoopArgs({ router: { route } as any, maxSteps: 4, holdId: 'fixture-hold', freeOnly: true });
+    const result = await runAgentChatLoop(args);
+    expect(route).toHaveBeenCalledTimes(3);
+    for (const [request] of route.mock.calls) {
+      expect(isTrustedExternalAccounting(request)).toBe(true);
+      expect(request.metadata.freeTierStrategy).toBe('free_only');
+    }
+    expect(route.mock.calls[2][0].tools == null || route.mock.calls[2][0].tools.length === 0).toBe(true);
+    expect(result.allSteps[0].tool_results[0].result).toEqual({ evidence: 'observed fixture result' });
     expect(result.lastResponseText.trim()).not.toBe('');
     expect(result.lastResponseText).toContain(PLACEHOLDER_PREFIX);
-  });
-
-  it('does not fire a summary turn when the agent already produced prose', async () => {
-    // Turn 0 has prose + tool calls, turn 1 is an empty tool-call turn at the
-    // step limit. The earlier prose stands; no extra completion should be spent.
-    const proseWithTools = {
-      ...toolCallTurn('call_0'),
-      message: {
-        role: 'assistant',
-        content: 'Here is my finding already.',
-        tool_calls: [
-          { id: 'call_0', type: 'function', function: { name: 'test_tool', arguments: '{}' } },
-        ],
-      },
-    };
-    const route = vi
-      .fn()
-      .mockResolvedValueOnce({ response: proseWithTools })
-      .mockResolvedValueOnce({ response: toolCallTurn('call_1') });
-
-    const result = await runAgentChatLoop(
-      buildLoopArgs({ router: { route } as any, maxSteps: 2 }),
-    );
-
-    expect(route).toHaveBeenCalledTimes(2);
-    expect(result.lastResponseText).toContain('Here is my finding already.');
+    expect(result.totalTokensUsed).toBe(20);
+    expect(result.totalPromptTokens).toBe(13);
+    expect(result.totalCompletionTokens).toBe(7);
+    expect(result.totalCost).toBe(0);
+    expect(result.finalUsage).toEqual(textTurn('thought').usage);
   });
 
   it('does not fire a summary turn when the run ended without tool calls', async () => {

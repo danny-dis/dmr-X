@@ -741,8 +741,9 @@ describe('GODMODE attempt cancellation contract', () => {
       chatStreamFull: (_request: unknown, options?: { signal?: AbortSignal }) => {
         receivedSignal = options?.signal;
         return (async function* () {
-          await new Promise<void>((resolve) => receivedSignal?.addEventListener('abort', () => resolve(), { once: true }));
-          throw new Error('fixture observed attempt abort');
+          yield await new Promise<never>((_resolve, reject) => {
+            receivedSignal?.addEventListener('abort', () => reject(new Error('fixture observed attempt abort')), { once: true });
+          });
         })();
       },
     } as any);

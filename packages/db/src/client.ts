@@ -507,8 +507,8 @@ class DatabaseWrapper {
     };
   }
 
-  transaction<T>(fn: () => T): T {
-    this.raw.exec('BEGIN TRANSACTION');
+  transaction<T>(fn: () => T, mode: 'deferred' | 'immediate' = 'deferred'): T {
+    this.raw.exec(mode === 'immediate' ? 'BEGIN IMMEDIATE' : 'BEGIN TRANSACTION');
     try {
       const result = fn();
       this.raw.exec('COMMIT');
@@ -1346,11 +1346,30 @@ function registerCrashHandlers(): void {
     }
   };
 
+  // Source/compiled module copies can share the DB, so share the fatal latch too.
+  const fatalState = globalThis as typeof globalThis & { __dmrxDbFatalHandling?: boolean };
+  const fatalExit = (category: 'uncaughtException' | 'unhandledRejection') => {
+    process.exitCode = 1;
+    if (fatalState.__dmrxDbFatalHandling) return;
+    fatalState.__dmrxDbFatalHandling = true;
+
+    // Owning a fatal listener overrides the runtime's default exit. Never
+    // resume normal operation or let a pending flush keep the process alive.
+    const fuse = setTimeout(() => { process.exit(1); }, 5000);
+    try {
+      fs.writeSync(2, `[dmr-x] Fatal ${category}; attempting database flush before exit.\n`);
+    } catch { /* A broken diagnostic sink must not prevent fatal cleanup/exit. */ }
+    void emergencyFlush().then(() => {
+      clearTimeout(fuse);
+      process.exit(1);
+    });
+  };
+
   process.on('SIGTERM', () => { void emergencyFlush(); });
   process.on('SIGINT', () => { void emergencyFlush(); });
   process.on('beforeExit', () => { void emergencyFlush(); });
-  process.on('uncaughtException', () => { void emergencyFlush(); });
-  process.on('unhandledRejection', () => { void emergencyFlush(); });
+  process.on('uncaughtException', () => { fatalExit('uncaughtException'); });
+  process.on('unhandledRejection', () => { fatalExit('unhandledRejection'); });
 }
 
 registerCrashHandlers();

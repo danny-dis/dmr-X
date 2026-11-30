@@ -4,6 +4,7 @@ import { api } from '../api';
 import { keys } from '../queryClient';
 
 import type { PollOptions } from './types';
+import type { PricingTier } from '@/types/api';
 
 // ---------------------------------------------------------------------------
 // Usage, free tier and savings
@@ -182,20 +183,30 @@ export interface DiscoverResult {
 
 export interface VerifyBatchResult {
   provider: string;
+  providerId: string;
+  totalModels: number;
   freeCount: number;
   paidCount: number;
   errorCount: number;
-  results: Array<{ modelId: string; isActuallyFree: boolean; error?: string }>;
+  /** Nonpaid, error-free checks whose account entitlement is not established. */
+  unverifiedCount: number;
+  models: Array<{
+    modelId: string;
+    isFree: boolean;
+    status: number;
+    error?: string;
+    verificationStatus: 'unverified';
+    reason: string;
+    pricingTier: PricingTier;
+    /** Metadata endpoint reachability, not inference or billing evidence. */
+    availability: 'available' | 'unavailable' | 'unknown';
+  }>;
 }
 
 /**
- * Discover a provider's models from its stored key, then classify which are
- * genuinely free.
- *
- * Both endpoints already existed and were called by nothing, which is why a
- * free key entered in the UI never resulted in routable free models. Chained
- * here because discovery without verification leaves every model classified
- * from a catalog that is often stale.
+ * Discover models from the stored key, then retrieve catalog pricing and
+ * metadata availability checks. HTTP success is not account billing entitlement
+ * or a guarantee of free routing; preserve the separate evidence/error results.
  */
 export function useDiscoverProviderModels() {
   const qc = useQueryClient();
@@ -218,8 +229,8 @@ export function useDiscoverProviderModels() {
           timeoutMs: 180_000,
         });
       } catch (err) {
-        // Verification sends a probe request per model and can hit the
-        // provider's rate limit. Discovery already succeeded and its result is
+        // Metadata checks can hit the provider's rate limit. Discovery already
+        // succeeded and its result is
         // useful on its own, so surface the partial outcome instead of
         // failing the whole flow.
         verifyError = err instanceof Error ? err.message : String(err);

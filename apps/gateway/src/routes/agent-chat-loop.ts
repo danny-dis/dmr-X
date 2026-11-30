@@ -1286,15 +1286,17 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
       .map((s) => s.value)
       .filter((v): v is ToolExecResult => v != null);
 
-    // Cache every real execution under its dedupe key so a later turn asking the
-    // identical question gets the cached answer instead of a second execution.
+    // Mutable observations must be fresh on every turn, including failed reads
+    // (a missing file may have just been created). Keep within-turn fan-out and
+    // cross-turn side-effect protection; do not invalidate writes and replay them.
+    const mutableReads = new Set(['read_file', 'list_files', 'search_files', 'read_job_board']);
     const executedByKey = new Map<string, ToolExecResult>();
     for (const tc of toExecute) {
       const row = executedResults.find((r) => r?.tool_call_id === tc.id);
       if (!row) continue; // rejected promise — no result to fan out or cache
       const key = toolCallDedupeKey(tc);
       executedByKey.set(key, row);
-      if (toolDedupeEnabled && tc.function.name !== 'read_job_board' && !toolResultCache.has(key)) toolResultCache.set(key, row);
+      if (toolDedupeEnabled && !mutableReads.has(tc.function.name) && !toolResultCache.has(key)) toolResultCache.set(key, row);
     }
 
     // TRANSCRIPT INTEGRITY: the OpenAI protocol demands one tool message per

@@ -1,5 +1,4 @@
 import { getDb } from '@dmr-x/db';
-import { logger } from '@dmr-x/utils';
 import type { ConversationState } from '@dmr-x/utils';
 
 // ---------------------------------------------------------------------------
@@ -372,9 +371,8 @@ export class AgentSessionStore {
     try {
       state = JSON.parse(row.state);
     } catch {
-      logger.warn({ id: conversationId }, 'Corrupt agent session state, dropping');
-      this.delete(conversationId);
-      return null;
+      // Preserve the durable record and fail closed rather than treating it as new.
+      throw new Error('Corrupt agent session state');
     }
 
     return {

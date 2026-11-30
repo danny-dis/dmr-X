@@ -42,8 +42,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 for (const assigned of [true, false]) {
   describe(assigned ? 'assigned agent' : 'selection dispatch then agent chat', () => {
-    it.each(['interrupted', 'awaiting_approval', 'error', 'in_progress', 'unknown_status'])
-      ('rejects HTTP 200 operation status %s without losing run evidence', async (status) => {
+    it.each(['interrupted', 'awaiting_approval', 'error', 'in_progress', 'unknown_status'])(
+      'rejects HTTP 200 operation status %s without losing run evidence', async (status) => {
         const fetch = stubAgent({ ...evidence, status }, assigned);
         const result = await createTaskExecutor({ gatewayUrl, apiKey: '', timeoutMs: 1000 })(context(assigned));
         expect(result.ok).toBe(false);

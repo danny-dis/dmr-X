@@ -127,6 +127,8 @@ export class CreditService {
     const db = getDb();
     let deducted = false;
 
+    // Acquire the writer before reading claims/balance: a deferred transaction
+    // can otherwise fail to upgrade its stale snapshot under competing debits.
     db.transaction(() => {
       if (requestId) {
         const claimed = db.prepare(
@@ -199,7 +201,7 @@ export class CreditService {
       }
       deducted = true;
       afterDebit?.();
-    });
+    }, 'immediate');
 
     return deducted;
   }
