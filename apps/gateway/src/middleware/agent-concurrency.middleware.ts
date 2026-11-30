@@ -56,6 +56,17 @@ export function createAgentConcurrencyGuard(options?: AgentConcurrencyOptions) {
    * `false` if rejected (and a 429 has already been sent).
    */
   function guard(request: FastifyRequest, reply: FastifyReply): boolean {
+    // Cancellation is a bounded control operation, not inference. Match the
+    // registered route template (never an attacker-controlled URL substring)
+    // and retain authentication plus the handler's tenant/instance binding.
+    // Do not acquire/release a slot here: accepting cancel does not prove that
+    // the in-flight provider transport has stopped.
+    if (
+      (request as any).tenant?.id &&
+      request.method === 'POST' &&
+      request.routeOptions?.url === '/v1/agents/:instanceId/chat/:conversationId/cancel'
+    ) return true;
+
     const tenantId = (request as any).tenant?.id ?? 'anonymous';
     const bucket = getBucket(tenantId);
 

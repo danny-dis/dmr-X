@@ -361,8 +361,10 @@ describe('real hedge admission provenance (100ms absolute budget)', () => {
     await vi.advanceTimersByTimeAsync(98); expect(result.state.settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     await semantic(() => result.state.settled, 'absolute budget settled at 100ms'); await result.done;
-    expect(result.state.error).toBeInstanceOf(core.ProviderUnavailableError);
-    expect((result.state.error as InstanceType<typeof core.ProviderUnavailableError>).retryAfter).toBe(100);
+    expect(result.state.error).toBeInstanceOf(core.FallbackDeadlineExceededError);
+    expect((result.state.error as InstanceType<typeof core.FallbackDeadlineExceededError>).details?.timeoutMs).toBe(100);
+    expect((result.state.error as InstanceType<typeof core.FallbackDeadlineExceededError>).isRetryable).toBe(false);
+    expect(result.state.error).not.toBeInstanceOf(core.ProviderUnavailableError);
     expect(result.state.at! - t0).toBe(100);
     expect(calls).toEqual([p]); expect(usage).not.toHaveBeenCalled();
   });
@@ -385,8 +387,10 @@ describe('real hedge admission provenance (100ms absolute budget)', () => {
     await vi.advanceTimersByTimeAsync(34); expect(result.state.settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     await semantic(() => result.state.settled, 'absolute budget settled at 100ms'); await result.done;
-    expect(result.state.error).toBeInstanceOf(core.ProviderUnavailableError);
-    expect((result.state.error as InstanceType<typeof core.ProviderUnavailableError>).retryAfter).toBe(100);
+    expect(result.state.error).toBeInstanceOf(core.FallbackDeadlineExceededError);
+    expect((result.state.error as InstanceType<typeof core.FallbackDeadlineExceededError>).details?.timeoutMs).toBe(100);
+    expect((result.state.error as InstanceType<typeof core.FallbackDeadlineExceededError>).isRetryable).toBe(false);
+    expect(result.state.error).not.toBeInstanceOf(core.ProviderUnavailableError);
     expect(result.state.at! - t0).toBe(100);
     expect(calls).toEqual([p, h, p]); expect(usage).not.toHaveBeenCalled();
   });
@@ -419,8 +423,10 @@ describe('real hedge admission provenance (100ms absolute budget)', () => {
     await vi.advanceTimersByTimeAsync(99 - (Date.now() - t0)); expect(result.state.settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     await semantic(() => result.state.settled, 'absolute budget settled at 100ms'); await result.done;
-    expect(result.state.error).toBeInstanceOf(core.ProviderUnavailableError);
-    expect((result.state.error as InstanceType<typeof core.ProviderUnavailableError>).retryAfter).toBe(100);
+    expect(result.state.error).toBeInstanceOf(core.FallbackDeadlineExceededError);
+    expect((result.state.error as InstanceType<typeof core.FallbackDeadlineExceededError>).details?.timeoutMs).toBe(100);
+    expect((result.state.error as InstanceType<typeof core.FallbackDeadlineExceededError>).isRetryable).toBe(false);
+    expect(result.state.error).not.toBeInstanceOf(core.ProviderUnavailableError);
     expect(result.state.at! - t0).toBe(100);
     expect(calls).toEqual([p, h]);
   });

@@ -1,5 +1,5 @@
 import type { RoutingPlan, UnifiedRequest, UnifiedResponse, ModelBinding } from '@dmr-x/core';
-import { AllProvidersFailedError, ProviderError, ProviderUnavailableError, QuotaExhaustedError, getCredentialPoolFailure } from '@dmr-x/core';
+import { AllProvidersFailedError, FallbackDeadlineExceededError, ProviderError, ProviderUnavailableError, QuotaExhaustedError, getCredentialPoolFailure } from '@dmr-x/core';
 import type { RateLimitService, QuotaService, KeyRotationService } from '@dmr-x/quota';
 import { assertValidOutput, validateOutputContract } from '../output-validation.js';
 import { logger } from '@dmr-x/utils';
@@ -76,6 +76,13 @@ export function resetProviderErrorCache(providerId: string): void {
 }
 
 export interface AdapterExecutor {
+  /**
+   * Optional synchronous, side-effect-free per-attempt normalization BEFORE
+   * accounting admission. Preserve caller ownership, metadata and signal;
+   * execute must never increase the prepared output bound. Legacy executors
+   * without this seam retain their existing request identity and behavior.
+   */
+  prepare?(providerId: string, modelId: string, request: UnifiedRequest): UnifiedRequest;
   execute(
     providerId: string,
     modelId: string,
@@ -108,8 +115,8 @@ export interface FallbackOptions {
   keyRotationService?: KeyRotationService;
   /**
    * Global timeout in ms for the entire fallback chain. When the timer fires
-   * the request fails fast with ProviderUnavailableError instead of walking
-   * every dead candidate sequentially. Default 12_000 (12s). Set 0 to disable.
+   * the request fails with terminal FallbackDeadlineExceededError, not a quota
+   * reset hint. Default: plan timeout capped at 30s (12s if absent). 0 disables.
    */
   globalTimeoutMs?: number;
   /** Internal absolute budget shared across hedged retries. */
@@ -118,6 +125,13 @@ export interface FallbackOptions {
 
 /** A candidate was intentionally not dispatched, so it is not an upstream failure. */
 class LocalAdmissionError extends Error {}
+
+/** Caller-global failures must precede health bookkeeping and any replay. */
+function isTerminalRoutingError(error: unknown): boolean {
+  return (error instanceof DOMException && (error.name === 'AbortError' || error.name === 'TimeoutError')) ||
+    isInferenceSettlementError(error) || error instanceof FallbackDeadlineExceededError ||
+    (error instanceof ProviderError && error.statusCode === 422 && error.details?.requestValidation === true);
+}
 
 function isRateLimitError(error: unknown): boolean {
   if (error instanceof ProviderError) {
@@ -300,7 +314,11 @@ function isContentPolicyError(error: unknown): boolean {
 /**
  * Determine the error category for fallback routing.
  */
-function classifyError(error: unknown): 'rate_limit' | 'context_window' | 'content_policy' | 'quota' | 'model_not_found' | 'auth_error' | 'provider_overloaded' | 'insufficient_quota' | 'error' {
+function classifyError(error: unknown): 'rate_limit' | 'context_window' | 'provider_constraint' | 'content_policy' | 'quota' | 'model_not_found' | 'auth_error' | 'provider_overloaded' | 'insufficient_quota' | 'error' {
+  if (error instanceof ProviderError && error.statusCode === 422 &&
+      (error.details?.fallbackCategory === 'context_window' || error.details?.fallbackCategory === 'provider_constraint')) {
+    return error.details.fallbackCategory;
+  }
   if (isPaymentRequiredError(error) || isInsufficientQuotaError(error)) return 'insufficient_quota';
   if (isRateLimitError(error)) return 'rate_limit';
   if (isContextWindowError(error)) return 'context_window';
@@ -445,7 +463,15 @@ async function executeAndValidate(
   modelId: string,
   request: UnifiedRequest,
 ): Promise<UnifiedResponse> {
-  const response = await executor.execute(providerId, modelId, request);
+  request.signal?.throwIfAborted();
+  let response: UnifiedResponse;
+  try {
+    response = await executor.execute(providerId, modelId, request);
+  } catch (error) {
+    if (isInferenceSettlementError(error)) throw error;
+    request.signal?.throwIfAborted();
+    throw error;
+  }
   try {
     assertValidOutput(request, response);
   } catch {
@@ -466,33 +492,61 @@ export async function executeWithFallback(
   validateOutputContract(request.metadata?.outputContract);
   const tried: string[] = [];
   const triedErrors: { provider: string; status?: number; message: string }[] = [];
+  const rateLimitResetAt = new Map<string, { providerId: string; modelId: string; resetAt: number }>();
 
   // Global timeout: bound the entire fallback chain so a string of slow-failing
   // providers can't stall the request past the client's patience. When the
-  // timer fires we fail fast with ProviderUnavailableError (retryable) instead
+  // timer fires we fail with FallbackDeadlineExceededError (terminal) instead
   // of walking every dead candidate sequentially.
   // Use the router's request budget rather than an unrelated 12-second
   // default; callers may still set a tighter explicit fallback deadline.
   const globalTimeoutMs = options?.globalTimeoutMs ?? Math.min(plan.timeoutMs ?? 12_000, 30_000);
   const globalDeadline = options?.deadlineAt ?? (globalTimeoutMs > 0 ? Date.now() + globalTimeoutMs : 0);
+  const ownsTransport = request.signal !== undefined;
+  const transportAbort = new AbortController();
+  if (request.signal) request = { ...request, signal: AbortSignal.any([request.signal, transportAbort.signal]) };
   const freeOnly = options?.freeOnly || request.metadata?.costFilter === 'free' ||
     request.metadata?.freeTierStrategy === 'free_only' ||
     getMetaModel(request.model ?? '')?.costFilter === 'free';
 
-  async function withinDeadline<T>(operation: () => Promise<T>): Promise<T> {
-    if (!globalDeadline) return operation();
-    const remainingMs = globalDeadline - Date.now();
-    if (remainingMs <= 0) throw new ProviderUnavailableError(tried, globalTimeoutMs);
-    let timer: ReturnType<typeof setTimeout>;
+  async function withinDeadline<T>(
+    operation: () => Promise<T>,
+    awaitCleanup = false,
+    signal = request.signal,
+  ): Promise<T> {
+    signal?.throwIfAborted();
+    const remainingMs = globalDeadline ? globalDeadline - Date.now() : 0;
+    if (globalDeadline && remainingMs <= 0) {
+      const error = new FallbackDeadlineExceededError(tried, globalTimeoutMs);
+      if (ownsTransport) transportAbort.abort(error);
+      throw error;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    const pending = operation();
     try {
       return await Promise.race([
-        operation(),
+        pending,
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new ProviderUnavailableError(tried, globalTimeoutMs)), remainingMs);
+          if (globalDeadline) timer = setTimeout(() => {
+            const error = new FallbackDeadlineExceededError(tried, globalTimeoutMs);
+            if (ownsTransport) transportAbort.abort(error);
+            reject(error);
+          }, remainingMs);
+          onAbort = () => reject(signal?.reason);
+          if (signal?.aborted) onAbort();
+          else signal?.addEventListener('abort', onAbort, { once: true });
         }),
       ]);
+    } catch (error) {
+      // Only dispatched work owns cleanup. Quota/admission and owned delays
+      // must not retain admission behind an uncooperative, unstarted promise.
+      // Signal-less legacy executors retain their wait-only deadline API.
+      if (ownsTransport && awaitCleanup && signal?.aborted) await pending.catch(() => {});
+      throw error;
     } finally {
-      clearTimeout(timer!);
+      if (timer !== undefined) clearTimeout(timer);
+      if (onAbort) signal?.removeEventListener('abort', onAbort);
     }
   }
 
@@ -510,14 +564,24 @@ export async function executeWithFallback(
       { requestId: options?.requestId, deadRatio, totalChainLength },
       'Pool unhealthy: all candidates on cooldown — failing fast'
     );
+    const readyAt = Math.min(...[plan.primary, ...plan.chain.map(s => s.provider)].map(p =>
+      Math.max(providerErrorCache.get(p.providerId)?.expiresAt ?? 0,
+        modelErrorCache.get(`${p.providerId}:${p.modelId}`)?.expiresAt ?? 0)));
     throw new ProviderUnavailableError(
       [plan.primary.providerId, ...plan.chain.map(s => s.provider.providerId)],
-      5000
+      Math.max(1, Math.ceil((readyAt - Date.now()) / 1000))
     );
   }
 
-  // Capture a per-provider error for root-cause surfacing (F-4).
-  function recordTriedError(providerId: string, error: unknown): void {
+  // Diagnostics dedupe by provider; independent reset windows do not.
+  function recordTriedError(providerId: string, modelId: string, error: unknown): void {
+    if (isRateLimitError(error)) {
+      const key = JSON.stringify([providerId, modelId]);
+      rateLimitResetAt.set(key, { providerId, modelId, resetAt: Math.max(
+        rateLimitResetAt.get(key)?.resetAt ?? 0,
+        Date.now() + (extractRetryAfterMs(error) ?? 5000),
+      ) });
+    }
     if (triedErrors.some((e) => e.provider === providerId)) return;
     if (error instanceof ProviderError) {
       triedErrors.push({ provider: providerId, status: error.statusCode, message: error.message });
@@ -600,10 +664,11 @@ export async function executeWithFallback(
       try {
         await withinDeadline(() => qs.checkQuota(tenantId, plan.primary.providerId, 0, 0));
       } catch (error) {
-        if (error instanceof ProviderUnavailableError) throw error;
+        if (isTerminalRoutingError(error) || error instanceof ProviderUnavailableError) throw error;
         throw new LocalAdmissionError(error instanceof Error ? error.message : String(error));
       }
     }
+    request.signal?.throwIfAborted();
     tried.push(plan.primary.providerId);
     // Some upstreams intermittently reject a request they will accept on the
     // very next attempt. Measured on this deployment: the SAME google model,
@@ -624,7 +689,7 @@ export async function executeWithFallback(
         );
         return await executeAndValidate(executor, plan.primary.providerId, plan.primary.modelId, request);
       }
-    }));
+    }), true);
     // Record circuit breaker success (wrapped in try/catch)
     try { options?.onSuccess?.(plan.primary.providerId); } catch (cbErr) { logger.warn({ err: cbErr }, 'onSuccess callback error'); }
     // Usage failures are nonfatal, but a hung usage backend must respect the request deadline.
@@ -638,7 +703,7 @@ export async function executeWithFallback(
         }
       });
     } catch (usageErr) {
-      if (globalDeadline && Date.now() >= globalDeadline) throw new ProviderUnavailableError(tried, globalTimeoutMs);
+      if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
       logger.warn({ err: usageErr, provider: plan.primary.providerId, requestId: options?.requestId }, 'Failed to record usage for primary provider');
     }
     return response;
@@ -646,8 +711,9 @@ export async function executeWithFallback(
     // Post-dispatch settlement failure: the result already exists upstream.
     // Never fail over to another provider, never penalise this one.
     if (trackSettlement(error)) throw error;
+    if (isTerminalRoutingError(error)) throw error;
     if (globalDeadline && Date.now() >= globalDeadline) {
-      throw new ProviderUnavailableError(tried, globalTimeoutMs);
+      throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
     }
     primaryErrorRaw = error;
     if (error instanceof LocalAdmissionError || isInferenceAdmissionError(error)) {
@@ -656,7 +722,7 @@ export async function executeWithFallback(
         'Primary provider admission rejected, skipping',
       );
     } else {
-    recordTriedError(plan.primary.providerId, error);
+    recordTriedError(plan.primary.providerId, plan.primary.modelId, error);
     // Record circuit breaker failure (wrapped in try/catch to prevent callback errors from breaking fallback chain)
     recordProviderFailure(plan.primary.providerId, error);
     if (!isRateLimitError(error)) {
@@ -679,7 +745,7 @@ export async function executeWithFallback(
         logger.info({ provider: plan.primary.providerId }, 'Trying next key on same provider');
         const response = await withinDeadline(() => withConcurrencySlot(plan.primary.providerId, () =>
                   executeAndValidate(executor, plan.primary.providerId, plan.primary.modelId, request)
-                ));
+                ), true);
         try { options?.onSuccess?.(plan.primary.providerId); } catch (cbErr) { logger.warn({ err: cbErr }, 'onSuccess callback error'); }
         try {
           await withinDeadline(async () => {
@@ -705,14 +771,16 @@ export async function executeWithFallback(
           }
           });
         } catch (usageErr) {
-          if (globalDeadline && Date.now() >= globalDeadline) throw new ProviderUnavailableError(tried, globalTimeoutMs);
+          if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
           logger.warn({ err: usageErr, provider: plan.primary.providerId }, 'Failed to record usage for key retry');
         }
         return response;
       } catch (keyRetryError) {
+        if (isTerminalRoutingError(keyRetryError)) throw keyRetryError;
         if (trackSettlement(keyRetryError)) throw keyRetryError;
-        if (globalDeadline && Date.now() >= globalDeadline) throw new ProviderUnavailableError(tried, globalTimeoutMs);
+        if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
         logger.warn({ err: keyRetryError, provider: plan.primary.providerId }, 'Key retry also failed, falling through to cross-provider fallback');
+        recordTriedError(plan.primary.providerId, plan.primary.modelId, keyRetryError);
         // The rotated key hit a limit too — learn from it like any other 429.
         if (rls && isRateLimitError(keyRetryError)) {
           try {
@@ -787,8 +855,18 @@ export async function executeWithFallback(
   // routinely hit the SAME dead provider.
   const immediateSteps = deduplicated.filter(s => !s.waitMs || s.waitMs === 0).slice(0, 3);
   if (immediateSteps.length > 1) {
-    const probePromises = immediateSteps.map(step =>
+    let terminalFailure: unknown = null;
+    let probesClosed = false;
+    const probeAborts = immediateSteps.map(() => new AbortController());
+    const started: Promise<UnifiedResponse>[] = [];
+    let rejectTerminal!: (error: unknown) => void;
+    const terminal = new Promise<never>((_, reject) => { rejectTerminal = reject; });
+    const probePromises = immediateSteps.map((step, i) =>
       (async (): Promise<{ step: typeof immediateSteps[0]; response: UnifiedResponse }> => {
+        // Keep metadata identity; a losing abort must not poison the winner.
+        const probeRequest = ownsTransport
+          ? { ...request, signal: AbortSignal.any([request.signal!, probeAborts[i].signal]) }
+          : request;
         if (isModelOnErrorCooldown(step.provider.providerId, step.provider.modelId)) {
           throw new LocalAdmissionError('on cooldown');
         }
@@ -798,18 +876,24 @@ export async function executeWithFallback(
         }
         if (qs && tenantId) {
           try {
-            await withinDeadline(() => qs.checkQuota(tenantId, step.provider.providerId, 0, 0));
+            await withinDeadline(() => qs.checkQuota(tenantId, step.provider.providerId, 0, 0), false, probeRequest.signal);
           } catch (error) {
-            if (error instanceof ProviderUnavailableError) throw error;
+            if (isTerminalRoutingError(error) || error instanceof ProviderUnavailableError) throw error;
             throw new LocalAdmissionError(error instanceof Error ? error.message : String(error));
           }
         }
+        if (terminalFailure !== null) throw terminalFailure;
+        if (probesClosed) throw new LocalAdmissionError('parallel probe ended');
+        probeRequest.signal?.throwIfAborted();
         tried.push(step.provider.providerId);
         // Race each probe against the global deadline so a slow provider
         // can't hold back the entire chain past the timeout.
-        const response = await withinDeadline(() => withConcurrencySlot(step.provider.providerId, () =>
-                executeAndValidate(executor, step.provider.providerId, step.provider.modelId, request)
-              ));
+        const response = await withinDeadline(() => {
+          const pending = withConcurrencySlot(step.provider.providerId, () =>
+            executeAndValidate(executor, step.provider.providerId, step.provider.modelId, probeRequest));
+          started.push(pending);
+          return pending;
+        }, true, probeRequest.signal);
         return { step, response };
       })()
     );
@@ -817,8 +901,14 @@ export async function executeWithFallback(
     let winner: { step: typeof immediateSteps[0]; response: UnifiedResponse } | null = null;
     try {
       // Return the first success rather than waiting for every probe to settle.
-      winner = await Promise.any(probePromises.map((probe, i) => probe.catch(async error => {
+      winner = await Promise.race([terminal, Promise.any(probePromises.map((probe, i) => probe.catch(async error => {
         const step = immediateSteps[i];
+        if (probesClosed && error === probeAborts[i].signal.reason) throw error;
+        if (isTerminalRoutingError(error)) {
+          terminalFailure ??= error;
+          rejectTerminal(terminalFailure);
+          throw error;
+        }
         if (error instanceof LocalAdmissionError) throw error;
         // A settled lease (or a refused reservation) is not a provider fault:
         // no penalty, no cooldown, no mis-attributed root cause.
@@ -830,20 +920,38 @@ export async function executeWithFallback(
         // (429 penalty + escalating cooldown, 402/403/529 cooldowns) — otherwise
         // it is re-selected hot on the next request.
         await withinDeadline(() => applyFailurePenalties(rls, step.provider.providerId, step.provider.modelId, error));
-        trackModelError(step.provider.providerId, step.provider.modelId, category, extractRetryAfterMs(error), error);
-        recordTriedError(step.provider.providerId, error);
+        if (category !== 'context_window' && category !== 'provider_constraint') {
+          trackModelError(step.provider.providerId, step.provider.modelId, category, extractRetryAfterMs(error), error);
+        }
+        recordTriedError(step.provider.providerId, step.provider.modelId, error);
         throw error;
-      })));
+      })))]);
     } catch {
+      if (terminalFailure !== null) throw terminalFailure;
       // Every probe rejected: a post-dispatch settlement failure aborts the
       // chain outright instead of re-dispatching the same provider below.
       if (settlementFailure !== null) throw settlementFailure;
       if (globalDeadline && Date.now() >= globalDeadline) {
-        throw new ProviderUnavailableError(tried, globalTimeoutMs);
+        throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
+      }
+    } finally {
+      probesClosed = true;
+      if (ownsTransport) {
+        for (const [i, abort] of probeAborts.entries()) {
+          if (immediateSteps[i] !== winner?.step) abort.abort(new DOMException('Parallel probe ended', 'AbortError'));
+        }
+        // Join started transports, never an uncooperative undispatched quota.
+        // Slots remain held until each executor finally has actually finished.
+        const outcomes = await Promise.allSettled(started);
+        for (const outcome of outcomes) {
+          if (outcome.status === 'rejected') trackSettlement(outcome.reason);
+        }
       }
     }
 
     if (winner) {
+      if (terminalFailure !== null) throw terminalFailure;
+      if (settlementFailure !== null) throw settlementFailure;
       try { options?.onSuccess?.(winner.step.provider.providerId); } catch (cbErr) { logger.warn({ err: cbErr }, 'onSuccess callback error'); }
       try {
         await withinDeadline(async () => {
@@ -855,7 +963,7 @@ export async function executeWithFallback(
           }
         });
       } catch (usageErr) {
-        if (globalDeadline && Date.now() >= globalDeadline) throw new ProviderUnavailableError(tried, globalTimeoutMs);
+        if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
         logger.warn({ err: usageErr, provider: winner.step.provider.providerId }, 'Failed to record usage for parallel fallback');
       }
       winner.response.fallback = {
@@ -886,7 +994,7 @@ export async function executeWithFallback(
           { requestId: options?.requestId, globalTimeoutMs, tried },
           'Global fallback timeout reached — failing fast'
         );
-        throw new ProviderUnavailableError(tried, globalTimeoutMs);
+        throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
       }
 
       // Re-check rate limit before executing fallback
@@ -905,7 +1013,10 @@ export async function executeWithFallback(
         ? Math.max(stepWaitMs, retryAfterMs)
         : stepWaitMs;
       if (waitMs > 0) {
-        await withinDeadline(() => new Promise<void>(resolve => setTimeout(resolve, waitMs)));
+        let waitTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await withinDeadline(() => new Promise<void>(resolve => { waitTimer = setTimeout(resolve, waitMs); }));
+        } finally { if (waitTimer !== undefined) clearTimeout(waitTimer); }
       }
 
       // Check quota before executing fallback
@@ -913,15 +1024,16 @@ export async function executeWithFallback(
         try {
           await withinDeadline(() => qs.checkQuota(tenantId, step.provider.providerId, 0, 0));
         } catch (error) {
-          if (error instanceof ProviderUnavailableError) throw error;
+          if (isTerminalRoutingError(error) || error instanceof ProviderUnavailableError) throw error;
           logger.info({ provider: step.provider.providerId, err: error }, 'Fallback provider quota admission rejected, skipping');
           continue;
         }
       }
+      request.signal?.throwIfAborted();
       tried.push(step.provider.providerId);
       const response = await withinDeadline(() => withConcurrencySlot(step.provider.providerId, () =>
               executeAndValidate(executor, step.provider.providerId, step.provider.modelId, request)
-            ));
+            ), true);
       // Record circuit breaker success (wrapped in try/catch)
       try { options?.onSuccess?.(step.provider.providerId); } catch (cbErr) { logger.warn({ err: cbErr }, 'onSuccess callback error'); }
       // Usage failures are nonfatal, but a hung usage backend must respect the deadline.
@@ -935,7 +1047,7 @@ export async function executeWithFallback(
           }
         });
       } catch (usageErr) {
-        if (globalDeadline && Date.now() >= globalDeadline) throw new ProviderUnavailableError(tried, globalTimeoutMs);
+        if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
         logger.warn({ err: usageErr, provider: step.provider.providerId, requestId: options?.requestId }, 'Failed to record usage for fallback provider');
       }
       logger.info(
@@ -970,12 +1082,12 @@ export async function executeWithFallback(
       // If this is a global timeout, re-throw immediately — do NOT continue
       // to the next provider. The timeout means we've exhausted our latency
       // budget and the client needs a timely error, not more attempts.
-      if (error instanceof ProviderUnavailableError && error.message === 'All providers currently unavailable') {
+      if (isTerminalRoutingError(error) || error instanceof ProviderUnavailableError) {
         throw error;
       }
       // Record circuit breaker failure (wrapped in try/catch)
       recordProviderFailure(step.provider.providerId, error);
-      recordTriedError(step.provider.providerId, error);
+      recordTriedError(step.provider.providerId, step.provider.modelId, error);
       if (!isRateLimitError(error)) {
         anyNonRateLimitError = true;
       }
@@ -1022,7 +1134,7 @@ export async function executeWithFallback(
         { requestId: options?.requestId, degradedModel, degradedProviderId, degradedModelId },
         'All providers failed — attempting graceful degradation'
       );
-      const response = await withinDeadline(() => executeAndValidate(executor, degradedProviderId, degradedModelId, request));
+      const response = await withinDeadline(() => executeAndValidate(executor, degradedProviderId, degradedModelId, request), true);
       response.fallback = {
         fromProviderId: plan.primary.providerId,
         fromModelId: plan.primary.modelId,
@@ -1032,14 +1144,19 @@ export async function executeWithFallback(
       };
       return response;
     } catch (degradedErr) {
+      if (isTerminalRoutingError(degradedErr)) throw degradedErr;
       if (trackSettlement(degradedErr)) throw degradedErr;
-      if (globalDeadline && Date.now() >= globalDeadline) throw new ProviderUnavailableError(tried, globalTimeoutMs);
+      if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
       logger.warn({ requestId: options?.requestId, err: degradedErr }, 'Graceful degradation also failed');
     }
   }
 
   if (!anyNonRateLimitError && tried.length > 0) {
-    throw new ProviderUnavailableError(tried, 5000);
+    // A model's own reset cannot override a known shared provider cooldown.
+    // No credential identity participates in this eligibility calculation.
+    const readyAt = rateLimitResetAt.size ? Math.min(...[...rateLimitResetAt.values()].map(binding =>
+      Math.max(binding.resetAt, providerErrorCache.get(binding.providerId)?.expiresAt ?? 0))) : Date.now() + 5000;
+    throw new ProviderUnavailableError(tried, Math.max(1, Math.ceil((readyAt - Date.now()) / 1000)));
   }
   throw new AllProvidersFailedError(tried, triedErrors);
 }
@@ -1132,6 +1249,9 @@ export async function executeWithHedging(
 ): Promise<UnifiedResponse> {
   validateOutputContract(request.metadata?.outputContract);
   const hedge = getHedgeConfig();
+  const ownsTransport = request.signal !== undefined;
+  const ownedAbort = new AbortController();
+  if (request.signal) request = { ...request, signal: AbortSignal.any([request.signal, ownedAbort.signal]) };
   const rls = options?.rateLimitService;
   // Same canonical-accounting rule as executeWithFallback: the accounted
   // executor already settled this dispatch, so the legacy tenant debit below
@@ -1140,17 +1260,33 @@ export async function executeWithHedging(
   const budgetMs = options?.globalTimeoutMs ?? Math.min(plan.timeoutMs ?? 12_000, 30_000);
   const deadlineAt = options?.deadlineAt ?? (budgetMs > 0 ? Date.now() + budgetMs : 0);
   const sharedOptions = { ...options, deadlineAt };
-  const deadlineError = () => new ProviderUnavailableError([plan.primary.providerId], budgetMs);
-  async function bounded<T>(operation: () => Promise<T>): Promise<T> {
+  const deadlineError = () => new FallbackDeadlineExceededError([plan.primary.providerId], budgetMs);
+  async function bounded<T>(operation: () => Promise<T>, waitForCleanup = true): Promise<T> {
+    request.signal?.throwIfAborted();
     if (!deadlineAt) return operation();
     const remaining = deadlineAt - Date.now();
     if (remaining <= 0) throw deadlineError();
     let timer: ReturnType<typeof setTimeout>;
+    let onAbort: (() => void) | undefined;
+    const pending = operation();
     try {
-      return await Promise.race([operation(), new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(deadlineError()), remaining);
+      return await Promise.race([pending, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const error = deadlineError();
+          if (ownsTransport) ownedAbort.abort(error);
+          reject(error);
+        }, remaining);
+        onAbort = () => reject(request.signal?.reason);
+        if (request.signal?.aborted) onAbort();
+        else request.signal?.addEventListener('abort', onAbort, { once: true });
       })]);
-    } finally { clearTimeout(timer!); }
+    } catch (error) {
+      if (ownsTransport && waitForCleanup && request.signal?.aborted) await pending.catch(() => {});
+      throw error;
+    } finally {
+      clearTimeout(timer!);
+      if (onAbort) request.signal?.removeEventListener('abort', onAbort);
+    }
   }
 
   const hedgeable =
@@ -1208,11 +1344,17 @@ export async function executeWithHedging(
   );
 
   const hedgeAttempt: Promise<Outcome> = (async (): Promise<Outcome> => {
-    try { await bounded(() => new Promise<void>(resolve => setTimeout(resolve, hedge.delayMs))); }
-    catch (error) { return { kind: 'hedge-failed', error, executorEntered: false }; }
+    let hedgeTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await bounded(() => Promise.race([
+        new Promise<void>(resolve => { hedgeTimer = setTimeout(resolve, hedge.delayMs); }),
+        primaryAttempt,
+      ]), false);
+    } catch (error) { return { kind: 'hedge-failed', error, executorEntered: false }; }
+    finally { if (hedgeTimer !== undefined) clearTimeout(hedgeTimer); }
     if (primarySettled) {
       // Primary finished inside the threshold — never fire the duplicate.
-      return new Promise<Outcome>(() => {}); // never settles; dropped by the race
+      return primaryAttempt; // settled outcome; never leave an owned pending task
     }
     logger.info(
       { provider: hedgeStep.providerId, modelId: hedgeStep.modelId },
@@ -1223,8 +1365,16 @@ export async function executeWithHedging(
     if (rls) rls.acquireConcurrencySlot(hedgeStep.providerId, slotId);
     try {
       if (options?.quotaService && options?.tenantId) {
-        await bounded(() => options.quotaService!.checkQuota(options.tenantId!, hedgeStep.providerId, 0, 0));
+        // Admission is not dispatched inference. Stop waiting (and free the
+        // owned slot/timer) when the primary settles, even if quota never does.
+        await bounded(() => Promise.race([
+          options.quotaService!.checkQuota(options.tenantId!, hedgeStep.providerId, 0, 0),
+          primaryAttempt,
+        ]), false);
       }
+      // Primary may settle during async quota admission. Recheck immediately
+      // before executor entry; late quota release must never dispatch a duplicate.
+      if (primarySettled) return primaryAttempt;
       const response = await bounded(() => {
         executorEntered = true;
         return executeAndValidate(executor, hedgeStep.providerId, hedgeStep.modelId, request);
@@ -1237,6 +1387,7 @@ export async function executeWithHedging(
     }
   })();
 
+  try {
   const winner = await bounded(() => Promise.race([primaryAttempt, hedgeAttempt]));
 
   if (winner.kind === 'primary') {
@@ -1244,10 +1395,11 @@ export async function executeWithHedging(
   }
 
   if (winner.kind === 'primary-failed') {
+    if (isTerminalRoutingError(winner.error)) throw winner.error;
     // Primary died before the hedge fired (or while racing). Full chain takes
     // over from here; the hedge attempt, if in flight, resolves unobserved.
     void hedgeAttempt.catch(() => {});
-    return executeWithFallback(plan, request, executor, sharedOptions);
+    return await executeWithFallback(plan, request, executor, sharedOptions);
   }
 
   if (winner.kind === 'hedge') {
@@ -1287,18 +1439,31 @@ export async function executeWithHedging(
   // losing alternate is demoted like any other failed candidate, then let the
   // (already-running) primary outcome decide. A settled-but-unsettleable lease
   // is not a failure of the alternate — surface it instead of demoting it.
-  if (isInferenceSettlementError(winner.error)) throw winner.error;
+  if (isTerminalRoutingError(winner.error)) throw winner.error;
   // Tenant admission is not evidence about shared upstream readiness. The
   // canonical wrapper can also refuse admission after executor entry.
   if (winner.executorEntered && !isInferenceAdmissionError(winner.error)) {
     await bounded(() => applyFailurePenalties(rls, hedgeStep.providerId, hedgeStep.modelId, winner.error));
-    trackModelError(hedgeStep.providerId, hedgeStep.modelId, classifyError(winner.error), extractRetryAfterMs(winner.error), winner.error);
+    const category = classifyError(winner.error);
+    if (category !== 'context_window' && category !== 'provider_constraint') {
+      trackModelError(hedgeStep.providerId, hedgeStep.modelId, category, extractRetryAfterMs(winner.error), winner.error);
+    }
   }
-  return bounded(() => primaryAttempt.then((outcome) => {
+  return await bounded(() => primaryAttempt.then((outcome) => {
     if (outcome.kind === 'primary') return outcome.response;
+    if (outcome.kind === 'primary-failed' && isTerminalRoutingError(outcome.error)) throw outcome.error;
     // Primary ALSO failed — hand the whole thing to the sequential chain.
     return executeWithFallback(plan, request, executor, sharedOptions);
   }));
+  } finally {
+    if (ownsTransport) {
+      // A cancellation/deadline/winner cannot detach an already-started loser.
+      // Abort transport, cancel a still-pending hedge timer, then retain the
+      // caller's admission lifetime until every owned attempt has cleaned up.
+      ownedAbort.abort(new DOMException('Hedged request ended', 'AbortError'));
+      await Promise.allSettled([primaryAttempt, hedgeAttempt]);
+    }
+  }
 }
 
 /**
@@ -1316,9 +1481,13 @@ export async function executeWithMultiBindingFallback(
   bindings: ModelBinding | undefined,
   options?: FallbackOptions,
 ): Promise<UnifiedResponse> {
+  // Every binding consumes the same caller-owned budget, including fast failures.
+  const budgetMs = options?.globalTimeoutMs ?? Math.min(plan.timeoutMs ?? 12_000, 30_000);
+  const deadlineAt = options?.deadlineAt ?? (budgetMs > 0 ? Date.now() + budgetMs : 0);
+  const sharedOptions = { ...options, deadlineAt };
   // No multi-binding config — delegate to standard fallback
   if (!bindings || !bindings.crossBindingFailover) {
-    return executeWithFallback(plan, request, executor, options);
+    return executeWithFallback(plan, request, executor, sharedOptions);
   }
 
   const allBindings = [bindings.primary, ...bindings.fallbacks];
@@ -1336,7 +1505,7 @@ export async function executeWithMultiBindingFallback(
 
     try {
       return await executeWithFallback(bindingPlan, request, executor, {
-        ...options,
+        ...sharedOptions,
         onFailure: (providerId: string) => {
           triedProviders.push(providerId);
           options?.onFailure?.(providerId);
@@ -1345,7 +1514,7 @@ export async function executeWithMultiBindingFallback(
     } catch (error) {
       // A post-dispatch settlement failure is terminal: trying the next binding
       // would dispatch a second generation after one already succeeded.
-      if (isInferenceSettlementError(error)) throw error;
+      if (isTerminalRoutingError(error)) throw error;
       logger.warn(
         { providerId: entry.providerId, modelId: entry.modelId },
         'Binding exhausted, trying next binding',
