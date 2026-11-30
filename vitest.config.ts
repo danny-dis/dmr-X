@@ -58,6 +58,7 @@ const backendAlias = {
   '@dmr-x/benchmark': resolve(__dirname, 'services/benchmark/src'),
   '@dmr-x/agent-registry': resolve(__dirname, 'services/agent-registry/src'),
   '@dmr-x/agent-runtime': resolve(__dirname, 'services/agent-runtime/src'),
+  '@dmr-x/godmode': resolve(__dirname, 'services/godmode/src'),
   '@dmr-x/quota': resolve(__dirname, 'services/quota/src'),
   '@dmr-x/workers': resolve(__dirname, 'services/workers/src'),
   '@dmr-x/mcp-client': resolve(__dirname, 'services/mcp-client/src'),
