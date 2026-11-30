@@ -1,4 +1,4 @@
-import { getDb } from '@dmr-x/db';
+import { getDb } from './packages/db/src/client.js';
 
 const db = getDb();
 

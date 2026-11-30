@@ -117,8 +117,9 @@ export class GodmodeService {
       );
     }
 
+    const { timeoutMs: requestedTimeoutMs, ...chatRequest } = request;
     const body = {
-      ...request,
+      ...chatRequest,
       openrouter_api_key: this.config.openrouterApiKey,
     };
 
@@ -128,7 +129,7 @@ export class GodmodeService {
         method: 'POST',
         headers: this.getHeaders(),
         body: JSON.stringify(body),
-        timeoutMs: 120000,
+        timeoutMs: requestedTimeoutMs ?? 120000,
       }
     );
 

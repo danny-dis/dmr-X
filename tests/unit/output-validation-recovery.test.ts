@@ -1,8 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../packages/core/src/types/errors.js';
 import { executeWithFallback, resetModelErrorCache } from '../../services/router/src/fallback/fallback-executor.js';
 
-beforeEach(() => resetModelErrorCache());
+beforeEach(() => {
+  // These cases verify output contracts, not cold-start CPU latency. Keep the
+  // logical deadline clock deterministic while mocked work settles normally.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-13T12:00:00Z'));
+  resetModelErrorCache();
+});
+afterEach(() => vi.useRealTimers());
 
 const plan = { primary: { providerId: 'primary', modelId: 'a', adapterType: 'test', score: 1 }, chain: [{ provider: { providerId: 'fallback', modelId: 'b', adapterType: 'test', score: .5 }, trigger: 'error' as const, waitMs: 0 }], timeoutMs: 100, maxRetries: 0 };
 const request = (metadata: Record<string, unknown> = {}) => ({ modality: 'llm', stream: false, metadata, response_format: { type: 'json_object' as const }, messages: [{ role: 'user', content: 'x' }] });

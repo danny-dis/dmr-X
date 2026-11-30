@@ -48,6 +48,8 @@ export class GenericOpenAIAdapter extends BaseAdapter {
     await super.initialize(config);
     this.configuredKey = (config.accessToken as string) || (config.apiKey as string) || '';
     this.apiKey = this.configuredKey;
+    this.apiKeys = [];
+    this.keyIndex = 0;
 
     // Load keys from rotation service.
     //
@@ -88,22 +90,20 @@ export class GenericOpenAIAdapter extends BaseAdapter {
    * credential and the other keys never took any load.
    */
   setKeys(keys: string[]): void {
-    this.apiKeys = keys;
+    super.setKeys(keys);
+    this.apiKeys = [...new Set(keys.filter(Boolean))];
     this.keyIndex = 0;
-    if (keys.length > 0) {
-      this.apiKey = keys[0];
-      keyRotationService.registerKeys(this.providerId, keys);
-    }
+    this.apiKey = this.apiKeys[0] ?? '';
+    this.configuredKey = this.apiKey;
   }
 
   /**
    * Usage/quota observations must carry the key that served the request, not
-   * `config.apiKey` (the init credential): this adapter rotates through its
-   * own `apiKeys` pool, and `this.apiKey` always holds the last key handed
-   * out by `getCurrentKey` / the pool loops.
+   * `config.apiKey` (the init credential). The shared traversal holds the
+   * request's credential across asynchronous hooks and concurrent dispatches.
    */
   protected getTrackingKeyId(): string {
-    return this.apiKey || super.getTrackingKeyId();
+    return this.credentialContext.getStore()?.key ?? (this.apiKey || super.getTrackingKeyId());
   }
 
   /**
@@ -120,7 +120,7 @@ export class GenericOpenAIAdapter extends BaseAdapter {
 
     // A real pool → prefer quota-aware smart rotation, else round-robin.
     const rotated = keyRotationService.getNextKey(this.providerId, modelId);
-    if (rotated) {
+    if (rotated && this.apiKeys.includes(rotated)) {
       this.apiKey = rotated;
       return rotated;
     }
@@ -314,10 +314,8 @@ export class GenericOpenAIAdapter extends BaseAdapter {
    * keys per provider that is the difference between a working pool and an
    * effectively single-key setup.
    *
-   * This adapter keeps its own loop rather than using `BaseAdapter.withKeyRotation`
-   * because its credential lives in `apiKeys` (fed by `getCurrentKey`'s
-   * quota-aware rotation) rather than in the base `keyPool`. The retry policy —
-   * `KEY_SCOPED_STATUSES` — is shared with the base class.
+   * Use the shared distinct-key traversal with this adapter's credential
+   * pool; explicit key overrides preserve the wire format for each attempt.
    *
    * With no pool (or one key) this is exactly one attempt — same as before.
    */
@@ -325,58 +323,10 @@ export class GenericOpenAIAdapter extends BaseAdapter {
     request: UnifiedRequest,
     options?: ExecuteOptions
   ): Promise<UnifiedResponse> {
-    const attempts = Math.max(1, this.apiKeys.length);
-    let lastError: unknown;
-    // First attempt goes through normal (quota-aware) rotation. Retries walk
-    // the pool explicitly from there: smart rotation scores by remaining
-    // quota and would happily hand back the key that just failed, which
-    // would burn every attempt on the same credential.
-    const firstKey = this.getCurrentKey(request.model);
-    const startIndex = Math.max(0, this.apiKeys.indexOf(firstKey));
-    // Distinct keys rejected with an auth status (401/403). Two means the
-    // credential is bad provider-wide, so rotation is abandoned — see below.
-    let authFailures = 0;
-
-    for (let i = 0; i < attempts; i++) {
-      const key = i === 0 ? firstKey : this.apiKeys[(startIndex + i) % this.apiKeys.length];
-      // Keep `apiKey` (and therefore usage tracking) pointed at the key
-      // actually serving this attempt, not the first key of the dispatch.
-      this.apiKey = key;
-      try {
-        return await this.executeChatOnce(request, options, key);
-      } catch (error) {
-        lastError = error;
-        const status = (error as { statusCode?: number })?.statusCode;
-        const isLast = i === attempts - 1;
-
-        // Provider-wide auth failure short-circuit. When the account itself is
-        // rejected, every key returns the same 401/403 and walking the pool only
-        // burns the caller's timeout (each attempt carries its own HTTP backoff),
-        // so the client sees a hang instead of the auth error. Stop on the second
-        // distinct auth failure and let the router try another PROVIDER.
-        // 429 keeps rotating — that is a real per-key quota signal.
-        if (status && GenericOpenAIAdapter.AUTH_STATUSES.has(status)) {
-          authFailures++;
-          if (authFailures >= 2) {
-            logger.warn(
-              { providerId: this.providerId, model: request.model, status, keysTried: i + 1, of: attempts },
-              'Provider-wide auth failure — abandoning key rotation so the router can fail over',
-            );
-            throw error;
-          }
-        }
-
-        if (isLast || !status || !GenericOpenAIAdapter.KEY_SCOPED_STATUSES.has(status)) {
-          throw error;
-        }
-        logger.warn(
-          { providerId: this.providerId, model: request.model, status, attempt: i + 1, of: attempts },
-          'Key-scoped failure — retrying on the next key in the pool',
-        );
-      }
-    }
-
-    throw lastError;
+    return this.withCredentialPool(
+      this.apiKeys, this.apiKey,
+      key => this.executeChatOnce(request, options, key), request.model, options,
+    );
   }
 
   private async executeChatOnce(
@@ -551,36 +501,10 @@ export class GenericOpenAIAdapter extends BaseAdapter {
     request: UnifiedRequest,
     options?: ExecuteOptions
   ): Promise<UnifiedResponse> {
-    const attempts = Math.max(1, this.apiKeys.length);
-    const firstKey = this.getCurrentKey(request.model);
-    const startIndex = Math.max(0, this.apiKeys.indexOf(firstKey));
-    let lastError: unknown;
-    let authFailures = 0;
-
-    for (let i = 0; i < attempts; i++) {
-      const key = i === 0 ? firstKey : this.apiKeys[(startIndex + i) % this.apiKeys.length];
-      this.apiKey = key;
-      try {
-        return await this.executeEmbeddingOnce(request, options, key);
-      } catch (error) {
-        lastError = error;
-        const status = (error as { statusCode?: number })?.statusCode;
-        const isLast = i === attempts - 1;
-        if (status && GenericOpenAIAdapter.AUTH_STATUSES.has(status)) {
-          authFailures++;
-          if (authFailures >= 2) throw error;
-        }
-        if (isLast || !status || !GenericOpenAIAdapter.KEY_SCOPED_STATUSES.has(status)) {
-          throw error;
-        }
-        logger.warn(
-          { providerId: this.providerId, model: request.model, status, attempt: i + 1, of: attempts },
-          'Key-scoped failure — retrying embedding on the next key in the pool',
-        );
-      }
-    }
-
-    throw lastError;
+    return this.withCredentialPool(
+      this.apiKeys, this.apiKey,
+      key => this.executeEmbeddingOnce(request, options, key), request.model, options,
+    );
   }
 
   private async executeEmbeddingOnce(
@@ -610,6 +534,7 @@ export class GenericOpenAIAdapter extends BaseAdapter {
           ...this.embeddingRequestExtras(request),
         }),
         timeoutMs: options?.timeoutMs ?? 30000,
+        signal: options?.signal,
       });
     } catch (error) {
       throw this.handleAdapterError(error, 'embedding');
@@ -647,53 +572,16 @@ export class GenericOpenAIAdapter extends BaseAdapter {
   async *executeStream(request: UnifiedRequest, options?: ExecuteOptions): AsyncIterable<StreamChunk> {
     this.assertInitialized();
 
-    const attempts = Math.max(1, this.apiKeys.length);
-    const firstKey = this.getCurrentKey(request.model);
-    const startIndex = Math.max(0, this.apiKeys.indexOf(firstKey));
-    let lastError: unknown;
-    let authFailures = 0;
-
-    for (let i = 0; i < attempts; i++) {
-      if (options?.signal?.aborted) {
-        throw lastError ?? new Error(`${this.providerId} stream: caller aborted before attempt ${i + 1}`);
-      }
-      const key = i === 0 ? firstKey : this.apiKeys[(startIndex + i) % this.apiKeys.length];
-      this.apiKey = key;
-      let response: Response;
-      try {
-        response = await this.fetchChatStreamResponse(request, options, key);
-      } catch (error) {
-        lastError = error;
-        const status = (error as { statusCode?: number })?.statusCode;
-        const isLast = i === attempts - 1;
-        if (status && GenericOpenAIAdapter.AUTH_STATUSES.has(status)) {
-          authFailures++;
-          if (authFailures >= 2) {
-            logger.warn(
-              { providerId: this.providerId, model: request.model, status, keysTried: i + 1, of: attempts },
-              'Provider-wide auth failure — abandoning stream key rotation so the router can fail over',
-            );
-            throw error;
-          }
-        }
-        if (isLast || !status || !GenericOpenAIAdapter.KEY_SCOPED_STATUSES.has(status)) {
-          throw error;
-        }
-        logger.warn(
-          { providerId: this.providerId, model: request.model, status, attempt: i + 1, of: attempts },
-          'Key-scoped failure — retrying stream on the next key in the pool',
-        );
-        continue;
-      }
-
-      // Pre-output fetch succeeded: from here on the stream is live and any
-      // failure (transport cut, upstream mid-stream error) propagates to the
-      // caller with no further rotation.
-      yield* createOpenAISSEIterator(response, { signal: options?.signal });
-      return;
+    const response = await this.withCredentialPool(
+      this.apiKeys, this.apiKey,
+      key => this.fetchChatStreamResponse(request, options, key), request.model, options,
+    );
+    // Consumption is deliberately outside traversal: no post-output replay.
+    try {
+      yield* createOpenAISSEIterator(this.boundCredentialStream(response));
+    } catch (error) {
+      throw this.streamCredentialFailure(error, response);
     }
-
-    throw lastError;
   }
 
   /**

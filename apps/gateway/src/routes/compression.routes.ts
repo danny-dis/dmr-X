@@ -8,6 +8,7 @@ import { cachedAdminKey, DEPLOYMENT_MODE, LOCAL_MODE } from '../middleware/auth.
 
 import { compressionService } from '../services/compression.js';
 import { CompressionConfigSchema } from '../services/compression-config.js';
+import { registerCompressionStudioRoutes } from './compression-studio.routes.js';
 
 const CompressionRetrieveSchema = z.object({
   compressedId: z.string().min(1),
@@ -51,6 +52,11 @@ function publicConfig<T extends Record<string, unknown>>(config: T): Omit<T, 'ap
 }
 
 export async function compressionRoutes(server: FastifyInstance): Promise<void> {
+  registerCompressionStudioRoutes(server, {
+    canPreview: request => Boolean(tenantOf(request)) || isGlobalAdmin(request),
+    canReadBudget: isGlobalAdmin,
+  });
+
   // Get global compression config
   server.get('/compression/config', async (request, reply) => {
     if (!isGlobalAdmin(request)) return reply.code(401).send({ error: 'Unauthorized' });

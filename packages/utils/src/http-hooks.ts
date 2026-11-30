@@ -100,10 +100,14 @@ export class DefaultHttpHooks implements HttpHooks {
     return req;
   }
 
-  async executeAfterSuccess(ctx: AfterSuccessContext, response: Response): Promise<Response> {
+  async executeAfterSuccess(
+    ctx: AfterSuccessContext, response: Response,
+    ownResponse?: (response: Response) => Response,
+  ): Promise<Response> {
     let res = response;
     for (const hook of this.afterSuccessHooks) {
-      res = await hook(ctx, res);
+      const next = await hook(ctx, res);
+      res = ownResponse ? ownResponse(next) : next;
     }
     return res;
   }
@@ -112,12 +116,13 @@ export class DefaultHttpHooks implements HttpHooks {
     ctx: AfterErrorContext,
     response: Response | null,
     error: unknown,
+    ownResponse?: (response: Response) => Response,
   ): Promise<{ response: Response | null; error: unknown }> {
     let res = response;
     let err = error;
     for (const hook of this.afterErrorHooks) {
       const result = await hook(ctx, res, err);
-      res = result.response;
+      res = result.response && ownResponse ? ownResponse(result.response) : result.response;
       err = result.error;
     }
     return { response: res, error: err };

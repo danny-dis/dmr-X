@@ -108,7 +108,13 @@ export class KeyRotationService {
    */
   registerKeys(providerId: string, keys: string[]): void {
     const deduped = [...new Set(keys.filter(Boolean))];
-    if (deduped.length === 0) return;
+    if (deduped.length === 0) {
+      this.keys.delete(providerId);
+      this.currentIndex.delete(providerId);
+      this.keyMetadata.delete(providerId);
+      this.selectionCounts.delete(providerId);
+      return;
+    }
 
     const existing = this.keys.get(providerId);
     if (
@@ -120,6 +126,7 @@ export class KeyRotationService {
     }
 
     this.keys.set(providerId, deduped);
+    this.selectionCounts.delete(providerId);
     this.currentIndex.set(providerId, 0);
     this.initKeyMetadata(providerId, deduped);
     logger.info(

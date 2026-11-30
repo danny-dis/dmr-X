@@ -79,10 +79,9 @@ jobs:
         # progress and Unicode cases, so runner failures cannot hide them.
         run: |
           bun vitest run --project mcp --coverage.enabled=false
-      - name: Run native MCP input validator tests
-        # Same guardrail cases as the Vitest-quarantined file, with the real
-        # implementation under Bun rather than the failing Vitest worker graph.
-        run: bun test tests/native
+      - name: Run isolated native Bun tests
+        # Module mocks and fixture state must not leak between test files.
+        run: bun run test:native
       - name: Run UI tests
         run: bun vitest run --project ui --coverage.enabled=false
       - name: Test release preflight guards

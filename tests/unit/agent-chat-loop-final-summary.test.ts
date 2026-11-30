@@ -5,26 +5,7 @@ import { openIsolatedTestDb } from './isolated-db.js';
 import { createInitialState } from '../../packages/utils/src/index.js';
 import { runAgentChatLoop } from '../../apps/gateway/src/routes/agent-chat-loop.js';
 
-/**
- * Regression: a step-limited agent run returned the GATEWAY's placeholder text
- * instead of the agent's own answer.
- *
- * The ReAct loop breaks the moment `turn === maxSteps - 1`. When that final turn
- * carries tool calls, those calls are discarded AND the model never gets a turn
- * to speak about the work it already did, so the run ends with no prose at all.
- * The previous fix papered over this by synthesising "Reached the N-step limit
- * after calling: ..." — which made an empty-reply benchmark report success while
- * every tool-using agent had in fact produced nothing.
- *
- * Measured on the real DMR-X agent fleet (24 agents, concurrency 6, maxSteps=2):
- * all 10 tool-using agents returned 128-144 characters — exactly the synthesised
- * placeholder — while the 7 agents that answered directly returned 972-7479
- * characters of real prose. "0 empty replies" was a measurement artifact.
- *
- * The fix issues ONE final summarisation turn with tools withheld, so the reply
- * is the model's own words. These tests pin that behaviour, and pin that the
- * placeholder is only ever a last resort — clearly marked as gateway output.
- */
+/** Hard-cap terminal receipts preserve actual evidence without unbudgeted summary inference. */
 
 const TENANT = { id: 'tenant-summary', name: 'tenant-summary' };
 
@@ -96,9 +77,7 @@ function buildLoopArgs(overrides: Partial<LoopArgs> = {}): LoopArgs {
   } as LoopArgs;
 }
 
-const PLACEHOLDER_PREFIX = '[dmr-x] No agent output produced';
-
-describe('agent-chat-loop: final summary turn on step limit', () => {
+describe('agent-chat-loop: truthful hard-cap terminal receipt', () => {
   beforeAll(async () => {
     testDb = await openIsolatedTestDb('dmrx-final-summary-');
   });
@@ -116,10 +95,8 @@ describe('agent-chat-loop: final summary turn on step limit', () => {
     await testDb.close();
   });
 
-  it('asks the model for a real answer instead of returning a placeholder', async () => {
-    // Two pure tool-call turns exhaust maxSteps=2 with no prose ever produced.
-    // The loop must then make a THIRD call — the summarisation turn — and return
-    // its text as the reply.
+  it('does not dispatch an unbudgeted third inference after two tool-use steps', async () => {
+    // The third response is a tripwire: the hard step cap must prevent its dispatch.
     const route = vi
       .fn()
       .mockResolvedValueOnce({ response: toolCallTurn('call_0') })
@@ -130,12 +107,14 @@ describe('agent-chat-loop: final summary turn on step limit', () => {
       buildLoopArgs({ router: { route } as any, maxSteps: 2 }),
     );
 
-    expect(route).toHaveBeenCalledTimes(3);
-    expect(result.lastResponseText).toBe('The endpoint rate-limits after 5 attempts.');
-    expect(result.lastResponseText).not.toContain(PLACEHOLDER_PREFIX);
+    expect(route).toHaveBeenCalledTimes(2);
+    expect(result.lastResponseText).toContain('[dmr-x] Run interrupted:');
+    expect(result.allSteps).toHaveLength(2);
+    expect(result.allSteps[1].tool_results).toEqual([]);
+    expect(result.lastResponseText).not.toContain('The endpoint rate-limits after 5 attempts.');
   });
 
-  it('withholds tools on the summary turn so the model cannot loop again', async () => {
+  it('does not dispatch a summary even when tool definitions are available', async () => {
     const route = vi
       .fn()
       .mockResolvedValueOnce({ response: toolCallTurn('call_0') })
@@ -153,13 +132,11 @@ describe('agent-chat-loop: final summary turn on step limit', () => {
       }),
     );
 
-    const summaryCall = route.mock.calls[2][0];
-    // Either absent or empty — what matters is that the summary request cannot
-    // produce another tool-call turn.
-    expect(summaryCall.tools == null || summaryCall.tools.length === 0).toBe(true);
+    expect(route).toHaveBeenCalledTimes(2);
+    expect(route.mock.calls.some(([, options]) => options?.path === '/v1/agents/summary')).toBe(false);
   });
 
-  it('counts the summary turn tokens toward the run total', async () => {
+  it('accounts only the two dispatched turns, never the unused summary fixture', async () => {
     const route = vi
       .fn()
       .mockResolvedValueOnce({ response: toolCallTurn('call_0') })
@@ -170,11 +147,13 @@ describe('agent-chat-loop: final summary turn on step limit', () => {
       buildLoopArgs({ router: { route } as any, maxSteps: 2 }),
     );
 
-    // 5 + 5 from the tool turns, plus 15 from the summary turn.
-    expect(result.totalTokensUsed).toBe(25);
+    expect(route).toHaveBeenCalledTimes(2);
+    expect(result.totalTokensUsed).toBe(10);
+    expect(result.totalPromptTokens).toBe(10);
+    expect(result.totalCompletionTokens).toBe(0);
   });
 
-  it('falls back to a clearly-marked gateway placeholder if the summary turn fails', async () => {
+  it('emits a runtime-owned interrupted receipt without calling the failing summary provider', async () => {
     const route = vi
       .fn()
       .mockResolvedValueOnce({ response: toolCallTurn('call_0') })
@@ -187,12 +166,13 @@ describe('agent-chat-loop: final summary turn on step limit', () => {
 
     // Never an empty string, but never mistakable for the agent's own answer.
     expect(result.lastResponseText.trim()).not.toBe('');
-    expect(result.lastResponseText).toContain(PLACEHOLDER_PREFIX);
+    expect(result.lastResponseText).toContain('[dmr-x] Run interrupted:');
+    expect(result.lastResponseText).toContain('not executed');
+    expect(route).toHaveBeenCalledTimes(2);
   });
 
   it('does not fire a summary turn when the agent already produced prose', async () => {
-    // Turn 0 has prose + tool calls, turn 1 is an empty tool-call turn at the
-    // step limit. The earlier prose stands; no extra completion should be spent.
+    // Earlier model prose remains raw evidence, not certification that pending calls ran.
     const proseWithTools = {
       ...toolCallTurn('call_0'),
       message: {
@@ -213,7 +193,9 @@ describe('agent-chat-loop: final summary turn on step limit', () => {
     );
 
     expect(route).toHaveBeenCalledTimes(2);
-    expect(result.lastResponseText).toContain('Here is my finding already.');
+    expect(result.lastResponseText).toContain('[dmr-x] Run interrupted:');
+    expect(result.allSteps[0].message.content).toBe('Here is my finding already.');
+    expect(result.allSteps[1].tool_results).toEqual([]);
   });
 
   it('does not fire a summary turn when the run ended without tool calls', async () => {

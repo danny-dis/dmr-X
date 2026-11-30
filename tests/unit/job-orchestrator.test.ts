@@ -13,6 +13,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import {
   jobStore,
   runJobPass,
+  deliverJob,
   readBoard,
   type TaskExecutor,
   type Job,
@@ -213,8 +214,19 @@ describe('runJobPass', () => {
     const finished = await runJobPass(TENANT, done.id, succeeds);
     expect(finished.state).toBe('complete');
     const result: any = jobStore.getJob(TENANT, done.id)?.result;
-    expect(result?.passed).toBe(true);
-    expect(result?.criteria?.[0]?.status).toBe('met');
+    expect(result?.passed).toBe(false);
+    expect(result?.criteria?.[0]?.status).toBe('unverified');
+    expect(jobStore.getJob(TENANT, done.id)?.status).toBe('verifying');
+    const completed = jobStore.listTasks(TENANT, done.id);
+    expect(completed.every(task => task.status === 'completed')).toBe(true);
+    // The explicit verifier is the test boundary: structural completion alone cannot approve prose criteria.
+    const delivery = await deliverJob({ tenantId: TENANT }, { jobId: done.id, verification: { passed: true, criteria: [{
+      text: 'does X', status: 'met', evidence: `Fixture verifier accepted persisted executor output: ${JSON.stringify(completed.map(task => task.output))}`,
+    }] } });
+    expect(delivery).toMatchObject({ status: 'delivered' });
+    const accepted: any = jobStore.getJob(TENANT, done.id)?.result;
+    expect(accepted?.passed).toBe(true);
+    expect(accepted?.criteria?.[0]).toMatchObject({ text: 'does X', status: 'met', evidence: expect.any(String) });
 
     const broken = makeJob();
     makeTask(broken.id, 1);

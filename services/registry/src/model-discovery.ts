@@ -39,6 +39,8 @@ export interface ModelDiscoveryOptions {
   fetchImpl?: typeof fetch;
   /** Hard timeout in ms; default 5000 */
   timeoutMs?: number;
+  /** Activation must distinguish discovery failure from an empty success. */
+  throwOnError?: boolean;
   /**
    * Injected for tests; defaults to a 250ms TCP probe. Returns true when
    * the host:port is reachable (i.e. the local model server is actually
@@ -128,6 +130,7 @@ export async function discoverOpenAIModels(
   } = options;
 
   if (!baseUrl) {
+    if (options.throwOnError) throw new Error('Provider model discovery failed');
     logger.warn('discoverOpenAIModels called with empty baseUrl');
     return [];
   }
@@ -136,6 +139,7 @@ export async function discoverOpenAIModels(
   try {
     parsed = new URL(baseUrl);
   } catch {
+    if (options.throwOnError) throw new Error('Provider model discovery failed');
     logger.warn({ baseUrl }, 'discoverOpenAIModels called with invalid baseUrl');
     return [];
   }
@@ -144,6 +148,7 @@ export async function discoverOpenAIModels(
   // The real /v1/models fetch below would otherwise ECONNREFUSED on every
   // boot for any developer who hasn't started the local model stack.
   if (!(await isReachable(parsed))) {
+    if (options.throwOnError) throw new Error('Provider model discovery failed');
     logger.debug(
       { baseUrl, host: parsed.hostname, port: parsed.port },
       'Skipping model discovery: upstream port is not accepting connections',
@@ -170,6 +175,7 @@ export async function discoverOpenAIModels(
     });
 
     if (!response.ok) {
+      if (options.throwOnError) throw new Error('Provider model discovery failed');
       logger.warn(
         { baseUrl, status: response.status },
         'Model discovery returned non-OK status',
@@ -188,6 +194,7 @@ export async function discoverOpenAIModels(
       .map((m) => normalizeModel(m))
       .filter((m) => m.modelId.length > 0);
   } catch (error) {
+    if (options.throwOnError) throw new Error('Provider model discovery failed');
     logger.warn(
       { err: error, baseUrl },
       'Model discovery failed',
