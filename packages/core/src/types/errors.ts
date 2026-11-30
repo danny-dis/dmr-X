@@ -92,6 +92,16 @@ export class AllProvidersFailedError extends DMRXError {
   }
 }
 
+/** The caller's routing budget expired; this is not an upstream quota reset. */
+export class FallbackDeadlineExceededError extends DMRXError {
+  constructor(providersTried: string[], timeoutMs: number) {
+    super('Fallback request deadline exceeded', 'FALLBACK_DEADLINE_EXCEEDED', 504, false, {
+      providersTried: [...providersTried], timeoutMs,
+    });
+    this.name = 'FallbackDeadlineExceededError';
+  }
+}
+
 export class ProviderUnavailableError extends DMRXError {
   constructor(
     public readonly providersTried: string[],

@@ -1,5 +1,5 @@
 import { buildReceptionistReceipt } from '../lib/receptionist-receipt.js';
-import { ProviderUnavailableError } from '@dmr-x/core';
+import { ProviderUnavailableError, FallbackDeadlineExceededError } from '@dmr-x/core';
 import type { ToolCall, UnifiedRequest, UnifiedResponse } from '@dmr-x/core';
 import { isMetaModel, isInferenceSettlementError, isTrustedExternalAccounting, markTrustedExternalAccounting } from '@dmr-x/router';
 import type { Router } from '@dmr-x/router';
@@ -20,6 +20,7 @@ import { agentRegistryService } from '@dmr-x/agent-registry';
 import { executeToolCall } from './tools.routes.js';
 import { parseQualityTarget } from '../utils/quality-target.js';
 import { markAdmittedAgentRequest } from '../lib/agent-admission.js';
+import { agentRunDeadline, waitForAgentRetry, ownAgentRun } from '../lib/agent-run-cancellation.js';
 
 // ---------------------------------------------------------------------------
 // Tool call retry helper
@@ -40,12 +41,14 @@ async function executeToolCallWithRetry(
     router: Router;
     loadedSkills: string[];
     conversationId: string;
+    signal?: AbortSignal;
   },
   maxRetries: number,
   baseDelayMs: number,
 ) {
   let lastResult: any = null;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    ctx.signal?.throwIfAborted();
     const result = await executeToolCall(tc, ctx);
     if (!result.error) return result;
     lastResult = result;
@@ -63,7 +66,7 @@ async function executeToolCallWithRetry(
       { toolCallId: tc.id, attempt: attempt + 1, delayMs: delay, error: result.error?.message },
       'agent-chat-loop: retrying tool call',
     );
-    await new Promise((r) => setTimeout(r, delay));
+    await waitForAgentRetry(delay, ctx.signal);
   }
   return lastResult;
 }
@@ -213,6 +216,9 @@ export interface AgentChatLoopResult {
   awaitingApproval?: boolean;
   /** True when the run hit the global wall-clock deadline (DMRX_AGENTIC_RUN_TIMEOUT_MS). */
   runTimedOut?: boolean;
+  cancelled?: boolean;
+  /** Aborted inference had no authoritative usage receipt; sums are known-only. */
+  usageIncomplete?: boolean;
   finalUsage: any;
   allSteps: Array<{
     turn: number;
@@ -223,6 +229,7 @@ export interface AgentChatLoopResult {
 }
 
 interface RunAgentChatLoopArgs {
+  signal?: AbortSignal;
   conversation: ConversationState;
   maxSteps: number;
   model: string;
@@ -415,6 +422,7 @@ function resolveCompactionParams(definition: { compactionThreshold?: number; com
  * loop. On any failure returns null (non-fatal; caller falls back to ReAct).
  */
 async function runPlanPhase(args: {
+  signal?: AbortSignal;
   router: Router;
   model: string;
   tenant: { id: string; name: string };
@@ -427,8 +435,8 @@ async function runPlanPhase(args: {
 }): Promise<string | null> {
   const { router, model, tenant, requestId, systemPrompt, firstUserMessage, holdId } = args;
   try {
-    const { response } = await router.route(
-      toUnifiedRequest(
+    args.signal?.throwIfAborted();
+    const plannedRequest = toUnifiedRequest(
         {
           model,
           messages: [
@@ -450,15 +458,16 @@ async function runPlanPhase(args: {
         tenant,
         args.freeOnly,
         holdId,
-      ),
-      { path: '/v1/agents/plan' },
-    );
+      );
+    plannedRequest.signal = args.signal;
+    const { response } = await router.route(plannedRequest, { path: '/v1/agents/plan' });
     args.onUsage(response.usage);
     const plan =
       typeof response.message?.content === 'string' ? response.message.content.trim() : '';
     return plan.length > 0 ? plan : null;
   } catch (error) {
-    if (isInferenceSettlementError(error)) throw error;
+    if (isInferenceSettlementError(error) || error instanceof FallbackDeadlineExceededError ||
+        (error instanceof DOMException && error.name === 'TimeoutError')) throw error;
     return null;
   }
 }
@@ -469,6 +478,7 @@ async function runPlanPhase(args: {
  * most recent keepRecent messages verbatim.
  */
 async function summarizeHistory(args: {
+  signal?: AbortSignal;
   router: Router;
   model: string;
   tenant: { id: string; name: string };
@@ -494,8 +504,8 @@ async function summarizeHistory(args: {
     .join('\n');
 
   try {
-    const { response } = await router.route(
-      toUnifiedRequest(
+    args.signal?.throwIfAborted();
+    const compactRequest = toUnifiedRequest(
         {
           model,
           messages: [
@@ -516,9 +526,9 @@ async function summarizeHistory(args: {
         tenant,
         args.freeOnly,
         holdId,
-      ),
-      { path: '/v1/agents/compact' },
-    );
+      );
+    compactRequest.signal = args.signal;
+    const { response } = await router.route(compactRequest, { path: '/v1/agents/compact' });
     args.onUsage(response.usage);
     const summary =
       typeof response.message?.content === 'string' ? response.message.content.trim() : '';
@@ -529,7 +539,8 @@ async function summarizeHistory(args: {
       summary,
     };
   } catch (error) {
-    if (isInferenceSettlementError(error)) throw error;
+    if (isInferenceSettlementError(error) || error instanceof FallbackDeadlineExceededError ||
+        (error instanceof DOMException && error.name === 'TimeoutError')) throw error;
     return null;
   }
 }
@@ -549,15 +560,15 @@ export async function routeWithTimeout(
   qualityTarget: ReturnType<typeof parseQualityTarget>,
   timeoutMs: number = TURN_TIMEOUT_MS,
 ): Promise<{ response: any }> {
-  const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  const owner = agentRunDeadline(unifiedRequest.signal, timeoutMs);
   try {
+    owner.signal.throwIfAborted();
     return await router.route(
-      { ...unifiedRequest, signal: ac.signal } as UnifiedRequest,
+      { ...unifiedRequest, signal: owner.signal },
       { path: '/v1/agents/chat', qualityTarget },
     );
   } finally {
-    clearTimeout(timer);
+    owner.dispose();
   }
 }
 
@@ -606,6 +617,7 @@ async function completeAgentTurn(
   godmodeWrap: boolean,
   freeOnly: boolean,
 ): Promise<{ response: any }> {
+  unifiedRequest.signal?.throwIfAborted();
   const routedRequest = freeOnly
     ? { ...unifiedRequest, metadata: { ...unifiedRequest.metadata, freeTierStrategy: 'free_only' } }
     : unifiedRequest;
@@ -702,7 +714,7 @@ const approvalExecutionsInFlight = new WeakSet<ConversationState>();
 export async function processApprovalDecisions(
   conversation: ConversationState,
   approvalDecisions: Array<{ tool_call_id: string; approved: boolean; result?: unknown }>,
-  context: { requestId: string; tenant?: { id: string; name: string }; agentDefinition?: RunAgentChatLoopArgs['agentDefinition']; router?: Router; loadedSkills?: string[]; conversationId?: string; onCheckpoint?: () => void },
+  context: { requestId: string; tenant?: { id: string; name: string }; agentDefinition?: RunAgentChatLoopArgs['agentDefinition']; router?: Router; loadedSkills?: string[]; conversationId?: string; onCheckpoint?: () => void; signal?: AbortSignal },
 ): Promise<{ processed: boolean }> {
   if (!approvalDecisions?.length || conversation.status !== 'awaiting_approval' || !conversation.pendingToolCalls || approvalExecutionsInFlight.has(conversation)) return { processed: false };
   approvalExecutionsInFlight.add(conversation);
@@ -712,6 +724,7 @@ export async function processApprovalDecisions(
     for (const d of approvalDecisions) decisions.set(d.tool_call_id, decisions.get(d.tool_call_id) === false ? false : d.approved);
     let processed = false;
     for (const tc of [...conversation.pendingToolCalls]) {
+      context.signal?.throwIfAborted();
       const approved = decisions.get(tc.id);
       if (approved === undefined) continue;
       let content: string;
@@ -822,20 +835,6 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
   const target = qualityTarget ?? parseQualityTarget(undefined);
   const freeOnly = resolveFreeOnlyPolicy(model, router, requestedFreeOnly);
 
-  // Resume path: process human approval decisions for a previously paused run
-  // BEFORE the loop so the model sees the injected tool-result messages.
-  if (approvalDecisions && approvalDecisions.length > 0) {
-    await processApprovalDecisions(conversation, approvalDecisions, {
-      requestId,
-      tenant,
-      agentDefinition,
-      router,
-      loadedSkills: loadedSkillIds,
-      conversationId: resolvedConversationId,
-      onCheckpoint: () => onCheckpoint?.(-1, conversation),
-    });
-  }
-
   const messages = [...conversation.messages] as any[];
 
   let totalTokensUsed = 0;
@@ -856,27 +855,14 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
   const planMode = definition?.planMode === true;
   const historyCompaction = definition?.historyCompaction === true;
   let planText: string | null = null;
-  if (planMode && conversation.status !== 'awaiting_approval') {
-    const firstUser = messages.find((m: any) => m.role === 'user')?.content ?? '';
-    planText = await runPlanPhase({
-      router,
-      model,
-      tenant,
-      requestId,
-      systemPrompt: await buildSystemPrompt(0),
-      firstUserMessage: firstUser,
-      holdId,
-      onUsage: recordAuxiliaryUsage,
-      freeOnly,
-    });
-    if (stream && planText) {
-      onStreamEvent('plan', { resolvedConversationId, plan: planText });
-    }
-  }
+
   let lastResponseText = '';
   let budgetExceeded = false;
   let awaitingApproval = conversation.status === 'awaiting_approval';
   let runTimedOut = false;
+  let cancelled = false;
+  let inferenceInFlight = false;
+  let usageIncomplete = false;
   let responseTruncated = false;
   // Set when the loop exits on the step limit while the model was still asking
   // for tools. The final pending calls did not execute; the runtime-owned
@@ -932,7 +918,36 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
   }
 
   const runStartedAt = Date.now();
+  // Dispatch callers also share this exact instance/session ownership scope.
+  const localOwner = !args.signal && context?.instanceId ? ownAgentRun({
+    tenantId: tenant.id, instanceId: context.instanceId,
+    agentDefinitionId: agentDefinition.id, conversationId: resolvedConversationId,
+  }) : undefined;
+  const owner = agentRunDeadline(args.signal ?? localOwner?.signal, RUN_TIMEOUT_MS);
+  const signal = owner.signal;
+  try {
+  signal.throwIfAborted();
+  if (approvalDecisions && approvalDecisions.length > 0) {
+    await processApprovalDecisions(conversation, approvalDecisions, {
+      requestId, tenant, agentDefinition, router, loadedSkills: loadedSkillIds,
+      conversationId: resolvedConversationId,
+      signal,
+      onCheckpoint: () => onCheckpoint?.(-1, conversation),
+    });
+    messages.splice(0, messages.length, ...conversation.messages);
+  }
+  if (planMode && conversation.status !== 'awaiting_approval') {
+    inferenceInFlight = true;
+    planText = await runPlanPhase({ router, model, tenant, requestId,
+      systemPrompt: await buildSystemPrompt(0),
+      firstUserMessage: messages.find((m: any) => m.role === 'user')?.content ?? '',
+      holdId, onUsage: recordAuxiliaryUsage, freeOnly, signal });
+    signal.throwIfAborted();
+    inferenceInFlight = false;
+    if (stream && planText) onStreamEvent('plan', { resolvedConversationId, plan: planText });
+  }
   for (let turn = 0; turn < maxSteps && !awaitingApproval; turn++) {
+    signal.throwIfAborted();
     // Global wall-clock deadline: stop BEFORE making another model call.
     const elapsedMs = Date.now() - runStartedAt;
     if (elapsedMs > RUN_TIMEOUT_MS) {
@@ -986,9 +1001,14 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
     let response: UnifiedResponse;
 
     try {
+      unifiedRequest.signal = signal;
+      inferenceInFlight = true;
       ({ response } = await completeAgentTurn(router, unifiedRequest, target, requestId, godmodeWrap, freeOnly));
     } catch (error) {
       if (isInferenceSettlementError(error)) throw error;
+      if (error instanceof FallbackDeadlineExceededError) owner.abort(new DOMException('Routing deadline exceeded', 'TimeoutError'));
+      if (error instanceof DOMException && error.name === 'TimeoutError') owner.abort(error);
+      signal.throwIfAborted();
       // When every provider in the router's pool is rate-limited or down,
       // the router throws ProviderUnavailableError with a retryAfter hint.
       // The agent loop must respect that hint and back off — retrying
@@ -1007,7 +1027,7 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
             retryAfter: error.retryAfter,
           });
         }
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        await waitForAgentRetry(waitMs, signal);
       }
 
       const decision = resolveFallbackForError(runtime, error, context.definition, model);
@@ -1046,6 +1066,7 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
       );
 
       try {
+        retryRequest.signal = signal;
         ({ response } = await completeAgentTurn(router, retryRequest, target, requestId, godmodeWrap, freeOnly));
       } catch (retryError) {
         if (retainReceptionistProviderFailure(retryError)) break;
@@ -1078,6 +1099,10 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
       const stepCost = (response.usage as any).cost ?? (response.usage as any).total_cost ?? 0;
       totalCost += stepCost;
     }
+    // Preserve usage from a completed provider response even if cancellation
+    // won the continuation race. Never start its requested tools afterwards.
+    inferenceInFlight = false;
+    signal.throwIfAborted();
 
     // Stop if cost budget exceeded
     if (body.max_cost_budget && totalCost >= body.max_cost_budget) {
@@ -1274,6 +1299,7 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
         router,
         loadedSkills: loadedSkillIds,
         conversationId: resolvedConversationId,
+        signal,
       }, MAX_TOOL_RETRIES, TOOL_RETRY_BASE_MS),
     );
 
@@ -1286,15 +1312,17 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
       .map((s) => s.value)
       .filter((v): v is ToolExecResult => v != null);
 
-    // Cache every real execution under its dedupe key so a later turn asking the
-    // identical question gets the cached answer instead of a second execution.
+    // Mutable observations must be fresh on every turn, including failed reads
+    // (a missing file may have just been created). Keep within-turn fan-out and
+    // cross-turn side-effect protection; do not invalidate writes and replay them.
+    const mutableReads = new Set(['read_file', 'list_files', 'search_files', 'read_job_board']);
     const executedByKey = new Map<string, ToolExecResult>();
     for (const tc of toExecute) {
       const row = executedResults.find((r) => r?.tool_call_id === tc.id);
       if (!row) continue; // rejected promise — no result to fan out or cache
       const key = toolCallDedupeKey(tc);
       executedByKey.set(key, row);
-      if (toolDedupeEnabled && tc.function.name !== 'read_job_board' && !toolResultCache.has(key)) toolResultCache.set(key, row);
+      if (toolDedupeEnabled && !mutableReads.has(tc.function.name) && !toolResultCache.has(key)) toolResultCache.set(key, row);
     }
 
     // TRANSCRIPT INTEGRITY: the OpenAI protocol demands one tool message per
@@ -1416,7 +1444,9 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
     }
     stalledTurnNudged = allReplayed;
 
+    commitConversationState(conversation, messages, 'in_progress');
     onCheckpoint?.(turn, conversation);
+    signal.throwIfAborted();
 
     // Opt-in history compaction: once the transcript is large, fold the early
     // tool-activity turns into a single rolling summary. Non-fatal — on any
@@ -1425,7 +1455,10 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
     // AgentDefinition only carries the on/off `historyCompaction` flag.
     const { threshold, keepRecent } = resolveCompactionParams({});
     if (historyCompaction && messages.length > threshold) {
-      const compacted = await summarizeHistory({ router, model, tenant, requestId, messages, keepRecent, holdId, onUsage: recordAuxiliaryUsage, freeOnly });
+      inferenceInFlight = true;
+      const compacted = await summarizeHistory({ router, model, tenant, requestId, messages, keepRecent, holdId, onUsage: recordAuxiliaryUsage, freeOnly, signal });
+      signal.throwIfAborted();
+      inferenceInFlight = false;
       if (compacted) {
         messages.length = 0;
         messages.push(...compacted.messages);
@@ -1436,6 +1469,7 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
     }
   }
 
+  signal.throwIfAborted();
   // The final model/tool turn can itself cross the wall-clock deadline. Check
   // again before auxiliary inference, preserving intentional budget/approval exits.
   if (!budgetExceeded && !awaitingApproval && !runTimedOut && Date.now() - runStartedAt > RUN_TIMEOUT_MS) {
@@ -1500,9 +1534,10 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
         freeOnly,
         holdId,
       );
+      inferenceInFlight = true;
       const { response: recoveryResponse } = await completeAgentTurn(
         router,
-        recoveryRequest,
+        { ...recoveryRequest, signal },
         target,
         requestId,
         godmodeWrap,
@@ -1528,6 +1563,8 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
           (recoveryResponse.usage as any).cost ?? (recoveryResponse.usage as any).total_cost ?? 0;
         finalUsage = recoveryResponse.usage;
       }
+      inferenceInFlight = false;
+      signal.throwIfAborted();
       if (recoveryText) {
         lastResponseText = recoveryText;
         if (stream) {
@@ -1555,6 +1592,11 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
       commitConversationState(conversation, messages, responseTruncated ? 'interrupted' : 'completed');
     } catch (recoveryError) {
       if (isInferenceSettlementError(recoveryError)) throw recoveryError;
+      if (recoveryError instanceof FallbackDeadlineExceededError ||
+          (recoveryError instanceof DOMException && recoveryError.name === 'TimeoutError')) {
+        owner.abort(new DOMException('Recovery deadline exceeded', 'TimeoutError'));
+      }
+      signal.throwIfAborted();
       logger.warn(
         { resolvedConversationId, error: recoveryError },
         'empty-reply recovery turn failed — falling back to gateway placeholder',
@@ -1580,7 +1622,32 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
     }
   }
 
-  const receptionistReceipt = agentDefinition?.name === '__receptionist'
+  } catch (error) {
+    if (error instanceof FallbackDeadlineExceededError ||
+        (error instanceof DOMException && error.name === 'TimeoutError')) {
+      owner.abort(new DOMException('Agent inference deadline exceeded', 'TimeoutError'));
+    }
+    if (isInferenceSettlementError(error) || !signal.aborted) throw error;
+    usageIncomplete = inferenceInFlight;
+    runTimedOut = signal.reason?.name === 'TimeoutError';
+    cancelled = !runTimedOut;
+    awaitingApproval = false;
+    lastResponseText = runTimedOut
+      ? '[dmr-x] Run interrupted: deadline exceeded. No further model or tool work was dispatched.'
+      : '[dmr-x] Run cancelled. No further model or tool work was dispatched; prior results remain in all_steps.';
+    if (approvalDecisions?.length && allSteps.length === 0) {
+      // Approval execution checkpoints own the live transcript. Do not replace
+      // their already-recorded outcomes with the pre-approval message snapshot.
+      messages.splice(0, messages.length, ...conversation.messages);
+    }
+    commitConversationState(conversation, messages, 'interrupted');
+    onCheckpoint?.(allSteps.length, conversation);
+  } finally {
+    owner.dispose();
+    localOwner?.dispose();
+  }
+
+  const receptionistReceipt = !cancelled && agentDefinition?.name === '__receptionist'
     && !budgetExceeded && !awaitingApproval && (!runTimedOut || providerFailure) && !stepLimitedWithPendingTools && !responseTruncated
     ? buildReceptionistReceipt(allSteps) : null;
   if (receptionistReceipt) {
@@ -1592,7 +1659,7 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
     if (stream) onStreamEvent('final_summary', { resolvedConversationId, content: lastResponseText, runtimeOwned: true });
   }
 
-  const executionError = budgetExceeded ? 'budget_exceeded'
+  const executionError = cancelled ? 'cancelled' : budgetExceeded ? 'budget_exceeded'
     : awaitingApproval ? 'awaiting_approval'
     : runTimedOut ? 'run_timeout'
     : stepLimitedWithPendingTools ? (stopConditionWithPendingTools ? 'stop_condition' : 'step_limit')
@@ -1693,6 +1760,8 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
     budgetExceeded,
     awaitingApproval,
     runTimedOut,
+    cancelled,
+    usageIncomplete,
     finalUsage,
     allSteps,
   };

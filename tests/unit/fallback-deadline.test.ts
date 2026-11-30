@@ -29,7 +29,7 @@ describe('fallback end-to-end deadline', () => {
     const result = executeWithFallback(plan(false), request, {
       execute: async () => stalled,
     }, { globalTimeoutMs: 25 });
-    expect(await resultWithin(result)).toBe('ProviderUnavailableError');
+    expect(await resultWithin(result)).toBe('FallbackDeadlineExceededError');
   });
 
   it('uses the routing plan timeout when no override is provided', async () => {
@@ -37,7 +37,7 @@ describe('fallback end-to-end deadline', () => {
     const result = executeWithFallback({ ...plan(false), timeoutMs: 45 }, request, {
       execute: async () => stalled,
     });
-    expect(await resultWithin(result)).toBe('ProviderUnavailableError');
+    expect(await resultWithin(result)).toBe('FallbackDeadlineExceededError');
   });
 
   it('bounds a sequential fallback that never resolves', async () => {
@@ -45,7 +45,7 @@ describe('fallback end-to-end deadline', () => {
       execute: async (providerId) => providerId === 'primary'
         ? Promise.reject(new Error('primary down')) : stalled,
     }, { globalTimeoutMs: 25 });
-    expect(await resultWithin(result)).toBe('ProviderUnavailableError');
+    expect(await resultWithin(result)).toBe('FallbackDeadlineExceededError');
   });
   it('bounds quota checks before dispatch', async () => {
     const result = executeWithFallback(plan(false), request, {
@@ -53,7 +53,7 @@ describe('fallback end-to-end deadline', () => {
     }, { globalTimeoutMs: 25, tenantId: 'test', quotaService: {
       checkQuota: async () => stalled,
     } as any });
-    expect(await resultWithin(result)).toBe('ProviderUnavailableError');
+    expect(await resultWithin(result)).toBe('FallbackDeadlineExceededError');
   });
 
   it('bounds parallel probes when quota checks never resolve', async () => {
@@ -66,7 +66,7 @@ describe('fallback end-to-end deadline', () => {
     }, { globalTimeoutMs: 25, tenantId: 'test', quotaService: {
       checkQuota: async (_tenant: string, providerId: string) => providerId === 'primary' ? undefined : stalled,
     } as any });
-    expect(await resultWithin(result)).toBe('ProviderUnavailableError');
+    expect(await resultWithin(result)).toBe('FallbackDeadlineExceededError');
   });
 
   it('returns a successful parallel fallback before another probe stalls', async () => {
@@ -98,7 +98,7 @@ describe('fallback end-to-end deadline', () => {
           return { model: 'late' } as any;
         },
       }, { globalTimeoutMs: 95 });
-      expect(await resultWithin(result)).toBe('ProviderUnavailableError');
+      expect(await resultWithin(result)).toBe('FallbackDeadlineExceededError');
     } finally {
       if (old === undefined) delete process.env.DMRX_HEDGE_DELAY_MS;
       else process.env.DMRX_HEDGE_DELAY_MS = old;
@@ -138,7 +138,7 @@ describe('fallback end-to-end deadline', () => {
       checkQuota: async () => undefined,
       recordUsage: async () => stalled,
     } as any });
-    expect(await resultWithin(result)).toBe('ProviderUnavailableError');
+    expect(await resultWithin(result)).toBe('FallbackDeadlineExceededError');
   });
   it('bounds stalled fallback-success bookkeeping', async () => {
     const result = executeWithFallback(plan(true), request, {
@@ -150,7 +150,7 @@ describe('fallback end-to-end deadline', () => {
       checkQuota: async () => undefined,
       recordUsage: async () => stalled,
     } as any });
-    expect(await resultWithin(result)).toBe('ProviderUnavailableError');
+    expect(await resultWithin(result)).toBe('FallbackDeadlineExceededError');
   });
   it('bounds rate-limit penalty bookkeeping after a failed provider', async () => {
     const result = executeWithFallback(plan(false), request, {
@@ -162,6 +162,6 @@ describe('fallback end-to-end deadline', () => {
       addPenalty: () => undefined,
       recordUsage: async () => stalled,
     } as any });
-    expect(await resultWithin(result)).toBe('ProviderUnavailableError');
+    expect(await resultWithin(result)).toBe('FallbackDeadlineExceededError');
   });
 });

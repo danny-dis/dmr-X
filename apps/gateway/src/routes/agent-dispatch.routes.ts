@@ -311,10 +311,13 @@ export async function agentDispatchRoutes(server: FastifyInstance): Promise<void
     // (dispatch turn budget x finite per-turn cap — the dispatch loop also
     // receives that finite cap below), unknown paid pricing fails closed
     // before any provider call, bare aliases need free-only router evidence.
+    // Omitted output budget is not the server's upper ceiling. Keep explicit
+    // caller caps (subject to that ceiling); this ingress default is deliberately
+    // bounded, not a substitute for selected-model/fallback capability checks.
+    const perTurnCap = clampAgentTokens(body.maxTokens ?? 4096);
     let dispatchHoldId: string | undefined;
     let dispatchFreeOnly = false;
     {
-      const perTurnCap = clampAgentTokens(body.maxTokens);
       const estimatedTokens = estimateAgentRunTokens(perTurnCap, dispatchInput.maxSteps);
       const preflight = await preflightModelRun({
         model,
@@ -357,7 +360,7 @@ export async function agentDispatchRoutes(server: FastifyInstance): Promise<void
         body: {
           messages: dispatchInput.messages as any,
           temperature: body.temperature,
-          maxTokens: clampAgentTokens(body.maxTokens),
+          maxTokens: perTurnCap,
         },
         requestId: reqId,
         tenant,

@@ -2,6 +2,7 @@ import type { Modality, UnifiedRequest, UnifiedResponse, StreamChunk } from '@dm
 import { attachCredentialPoolFailure, ProviderError } from '@dmr-x/core';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { boundCredentialResponse } from './credential-stream.js';
+import { summarizeValidationIssues, validationRecoveryCategory } from './validation-diagnostics.js';
 import {
   logger,
   DefaultHttpHooks,
@@ -304,6 +305,12 @@ export abstract class BaseAdapter implements ProviderAdapter {
         onAbort = expired;
         budget.signal?.addEventListener('abort', onAbort, { once: true });
       })]);
+    } catch (error) {
+      // Aborting the transport is not the same as finishing the dispatch.
+      // Wait for the owned fetch/body/retry operation to observe cancellation
+      // before releasing its caller's admission/settlement lifetime.
+      if (budget.signal?.aborted) await pending.catch(() => {});
+      throw error;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
       if (onAbort) budget.signal?.removeEventListener('abort', onAbort);
@@ -362,14 +369,29 @@ export abstract class BaseAdapter implements ProviderAdapter {
     const prefix = context ? `${this.providerId} ${context}` : this.providerId;
 
     if (error instanceof HttpError) {
+      const isValidationResponse = error.statusCode === 422;
+      const validationIssues = isValidationResponse ? summarizeValidationIssues(error.data) : [];
       const providerError = new ProviderError(
-        `${prefix}: ${error.message}`,
+        isValidationResponse
+          ? `${prefix}: Upstream request validation failed${validationIssues.length ? `: ${validationIssues.map(issue => `${issue.path} (${issue.code})`).join('; ')}` : ''}`
+          : `${prefix}: ${error.message}`,
         this.providerId,
         error.statusCode,
         RETRYABLE_PROVIDER_STATUSES.has(error.statusCode),
-        Object.fromEntries(error.headers.entries()),
+        isValidationResponse ? undefined : Object.fromEntries(error.headers.entries()),
       );
-      (providerError as Error).cause = error;
+      if (isValidationResponse) {
+        // Even malformed/empty evidence must not retain raw bodies or grant replay.
+        // Display summaries are bounded; only complete raw evidence authorizes recovery.
+        const fallbackCategory = validationRecoveryCategory(error.data);
+        Object.assign(providerError.details!, {
+          requestValidation: fallbackCategory === undefined,
+          validationIssues,
+          ...(fallbackCategory ? { fallbackCategory } : {}),
+        });
+      } else {
+        (providerError as Error).cause = error;
+      }
       throw providerError;
     }
 

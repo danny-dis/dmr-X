@@ -3744,6 +3744,7 @@ export function createDMRXMcpServer(config: DMRXMcpServerConfig = {}): {
               inputSchema: {
                 task: z.string().describe('The task or prompt for the subagent'),
                 run: z.boolean().optional().describe('If true, execute immediately (default true)'),
+                maxTokens: z.number().int().positive().max(1000000).optional().describe('Per-turn output token cap (default 4096; gateway server ceiling still applies)'),
               } as any,
               annotations: { title: `Subagent: ${def.name}`, readOnlyHint: false, destructiveHint: false },
             },
@@ -3764,7 +3765,7 @@ export function createDMRXMcpServer(config: DMRXMcpServerConfig = {}): {
                     'content-type': 'application/json',
                     authorization: `Bearer ${key}`
                   },
-                  body: JSON.stringify({ task: params.task, run: params.run ?? true }),
+                  body: JSON.stringify({ task: params.task, run: params.run ?? true, maxTokens: params.maxTokens ?? 4096 }),
                 });
                 const runJson: any = await runRes.json();
                 if (!runRes.ok) {

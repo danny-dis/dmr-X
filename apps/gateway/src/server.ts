@@ -20,6 +20,7 @@ import { getDb } from '@dmr-x/db';
 import { agentScheduler, agentSessionStore } from '@dmr-x/agent-runtime';
 import { quotaService, getRateLimitService } from '@dmr-x/quota';
 import { policyService } from '@dmr-x/policy';
+import { createGatewayAdapterExecutor } from './lib/adapter-executor.js';
 import Fastify from 'fastify';
 
 import { initializeAdapters } from './adapter-init.js';
@@ -372,31 +373,7 @@ export async function createServer() {
   server.decorate('publishDashboardStatsUpdate', publishDashboardStatsUpdate);
   server.decorate('publishDashboardStatsThrottled', publishDashboardStatsThrottled);
 
-  router.setAdapterExecutor({
-    execute: async (providerId: string, modelId: string, request: UnifiedRequest) => {
-      const adapter = (server as any).getAdapter(providerId);
-      if (!adapter) {
-        // Surface this as a typed 503, not a plain 500. The provider row
-        // exists in the DB (the router selected it) but its adapter isn't
-        // registered in the in-memory registry — typically because the
-        // provider was just activated and the registry hasn't been reloaded
-        // yet, or because the adapter type is unknown. A bare `Error` would
-        // bubble to the generic error handler and return 500 with no
-        // actionable detail; ProviderUnavailableError returns 503 with a
-        // message the UI can render.
-        throw new ProviderUnavailableError([providerId], 5);
-      }
-      // Send the model the router actually selected — NOT the raw inbound
-      // string. `request.model` may carry a `providerName/model` prefix
-      // (e.g. "pollinations/openai-fast") or a meta-model alias (e.g.
-      // "free-smart"); the resolved bare model id is in `modelId`. The
-      // streaming path already substitutes this (chat.routes.ts); doing it
-      // here keeps non-streaming execution consistent and stops the alias /
-      // prefixed string from leaking to upstream providers as a model name.
-      const outboundRequest = modelId ? { ...request, model: modelId } : request;
-      return adapter.execute(outboundRequest);
-    },
-  });
+  router.setAdapterExecutor(createGatewayAdapterExecutor((providerId) => (server as any).getAdapter(providerId)));
 
   // Load candidates from registry
   try {
