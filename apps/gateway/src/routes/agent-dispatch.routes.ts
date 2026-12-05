@@ -283,6 +283,14 @@ export async function agentDispatchRoutes(server: FastifyInstance): Promise<void
     const model = modelDecision.model;
     const systemPrompt = await agentRuntimeService.buildSystemPrompt(definition, 0, [], tenant.id);
     const reqId = generateRequestId();
+    const userMessages =
+      body.messages && body.messages.length > 0
+        ? body.messages
+        : [{ role: 'user' as const, content: body.task }];
+    const messages: Array<{ role: string; content: string; tool_calls?: any[]; tool_call_id?: string }> = [
+      { role: 'system', content: systemPrompt },
+      ...userMessages,
+    ];
 
     const requestedTools = normalizeAllowedTools(definition.allowedTools);
     const catalog = resolveAgentToolCatalog(requestedTools, (names) =>

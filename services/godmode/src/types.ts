@@ -58,6 +58,13 @@ export interface GodmodeChatRequest {
   tools?: any[];
   tool_choice?: any;
   /** Local nonstream fetch budget; never sent to the relay. */
+  /**
+   * Client-side deadline for the relay fetch, in ms. Stripped from the wire
+   * body before the request is sent. Callers serving an HTTP client MUST set
+   * this below the gateway's Fastify `requestTimeout` (DMRX_REQUEST_TIMEOUT),
+   * otherwise the socket is closed while the wrap is still waiting and the
+   * caller gets a dead connection instead of a fallthrough to the next model.
+   */
   timeoutMs?: number;
   /** Enable GODMODE system prompt injection */
   godmode?: boolean;

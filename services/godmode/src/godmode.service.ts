@@ -123,6 +123,12 @@ export class GodmodeService {
       openrouter_api_key: this.config.openrouterApiKey,
     };
 
+    // The caller owns this budget. The gateway's Fastify `requestTimeout`
+    // (DMRX_REQUEST_TIMEOUT, default 60s) closes the client socket, so a wrap
+    // budget larger than it can only ever yield a dead socket instead of an
+    // answer or a fallthrough to the next model. Callers serving an HTTP client
+    // pass a deadline derived from that timeout; the 120s default remains for
+    // out-of-band callers with no client socket attached.
     const response = await this.fetchWithTimeout(
       `${this.config.baseUrl}/v1/chat/completions`,
       {

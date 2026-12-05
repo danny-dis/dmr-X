@@ -26,6 +26,106 @@ export const GODMODE_WRAP_ORDER = GODMODE_WRAP_FALLBACK;
 const DEFAULT_WRAP_CANDIDATE_LIMIT = 5;
 
 /**
+ * Per-attempt wrap budget, derived from the gateway's own Fastify
+ * `requestTimeout`.
+ *
+ * The wrap used to inherit godmode's hardcoded 120s while Fastify
+ * (DMRX_REQUEST_TIMEOUT, default 60s) closes the client socket first — so a slow
+ * wrap could only ever produce a dead socket, never a usable answer or a
+ * fallthrough to the next model. The inner deadline must stay strictly below the
+ * outer one, with headroom for at least one retry on another model.
+ */
+const WRAP_TIMEOUT_SAFETY_RATIO = 0.45;
+const MIN_WRAP_TIMEOUT_MS = 8_000;
+
+/** Per-attempt wrap deadline in ms; always < the gateway's requestTimeout. */
+export function wrapAttemptTimeoutMs(): number {
+  const parsed = parseInt(process.env.DMRX_REQUEST_TIMEOUT || '60000', 10);
+  const serverTimeout = Number.isFinite(parsed) && parsed > 0 ? parsed : 60_000;
+  return Math.max(
+    MIN_WRAP_TIMEOUT_MS,
+    Math.floor(serverTimeout * WRAP_TIMEOUT_SAFETY_RATIO),
+  );
+}
+
+/**
+ * Provider-diversity for the wrap order.
+ *
+ * `resolveMetaModel` returns candidates in a stable rank order, so taking the
+ * top-N verbatim pins every wrapped request to the same primary model: one
+ * provider saturates, latency climbs under concurrency, and a bad primary fails
+ * identically on every request. The normal routing path already solves this in
+ * `services/router/src/pipeline/final-selector.ts` (RECENT_WINDOW +
+ * MAX_PROVIDER_SHARE + Thompson sampling), but the wrap path bypasses the
+ * selector — so it needs the same guard applied to the order it builds.
+ */
+const RECENT_WINDOW = 20;
+const MAX_PROVIDER_SHARE = 0.4;
+
+const recentWrapProviders: string[] = [];
+
+/**
+ * modelId → providerId, populated when a wrap order is built. The wrap loop
+ * only knows model ids, but share accounting is per-provider; this bridges the
+ * two without changing the public string[] wrap-order contract. Bounded to keep
+ * a long-lived gateway process from growing it without limit.
+ */
+const WRAP_PROVIDER_MAP_MAX = 200;
+const wrapProviderByModel = new Map<string, string>();
+
+function rememberWrapProvider(modelId: string, providerId: string): void {
+  if (wrapProviderByModel.size >= WRAP_PROVIDER_MAP_MAX) {
+    const oldest = wrapProviderByModel.keys().next().value;
+    if (oldest !== undefined) wrapProviderByModel.delete(oldest);
+  }
+  wrapProviderByModel.set(modelId, providerId);
+}
+
+/** Record which provider actually served a wrap, for share accounting. */
+export function recordWrapProvider(providerId: string): void {
+  if (!providerId) return;
+  recentWrapProviders.push(providerId);
+  if (recentWrapProviders.length > RECENT_WINDOW) recentWrapProviders.shift();
+}
+
+function wrapProviderShare(providerId: string): number {
+  if (recentWrapProviders.length === 0) return 0;
+  const count = recentWrapProviders.filter((p) => p === providerId).length;
+  return count / recentWrapProviders.length;
+}
+
+/**
+ * Rotate an over-represented provider off the front of the wrap order.
+ *
+ * Rank order is otherwise preserved: this only promotes the best-ranked
+ * candidate from an under-represented provider ahead of a primary that already
+ * holds more than MAX_PROVIDER_SHARE of the recent window. No candidate is
+ * dropped, so a promoted model that fails still falls through to the original
+ * ranking.
+ */
+export function diversifyWrapCandidates<T extends { providerId?: string }>(
+  ranked: T[],
+): T[] {
+  if (ranked.length < 2) return ranked;
+  const primaryProvider = ranked[0]?.providerId;
+  if (!primaryProvider) return ranked;
+  const share = wrapProviderShare(primaryProvider);
+  if (share <= MAX_PROVIDER_SHARE) return ranked;
+
+  const altIndex = ranked.findIndex(
+    (c) => c.providerId && c.providerId !== primaryProvider,
+  );
+  if (altIndex <= 0) return ranked;
+
+  const promoted = ranked[altIndex]!;
+  logger.debug(
+    { demoted: primaryProvider, promoted: promoted.providerId, share },
+    'godmode wrap: rotating over-represented provider off the front of the wrap order',
+  );
+  return [promoted, ...ranked.filter((_, i) => i !== altIndex)];
+}
+
+/**
  * True when a completion carries no usable payload — no assistant text and no
  * tool calls. Mirrors the generic-openai adapter's post-response guard
  * (`generic-openai.adapter.ts`, "empty content and no tool calls"): some free
@@ -85,10 +185,15 @@ export function buildWrapOrderForModel(
   const seen = new Set<string>();
   const order: string[] = [];
 
-  for (const c of resolution?.resolved ?? []) {
+  // Apply provider-diversity to the ranked set BEFORE truncating to `limit`:
+  // the ranking is stable, so without this the same provider leads every wrap.
+  const ranked = diversifyWrapCandidates([...(resolution?.resolved ?? [])]);
+
+  for (const c of ranked) {
     const id = c.modelId?.trim();
     if (!id || seen.has(id)) continue;
     seen.add(id);
+    if (c.providerId) rememberWrapProvider(id, c.providerId);
     order.push(id);
     if (order.length >= limit) break;
   }
@@ -326,6 +431,10 @@ export async function wrapViaGodmode(
         temperature,
         max_tokens: maxTokens,
         top_p: topP,
+        // Keep the wrap deadline below the gateway's own requestTimeout so a
+        // slow model yields a fallthrough to the next candidate instead of a
+        // socket the client already gave up on.
+        timeoutMs: wrapAttemptTimeoutMs(),
         ...(tools !== undefined ? { tools } : {}),
         ...(tool_choice !== undefined ? { tool_choice } : {}),
       });
@@ -345,6 +454,10 @@ export async function wrapViaGodmode(
       completion = attempt;
       wrapErr = undefined;
       usedModel = wrapModel;
+      // Feed share accounting only on a real success, so a saturated provider
+      // is rotated down while failures don't distort the window.
+      const servingProvider = wrapProviderByModel.get(wrapModel);
+      if (servingProvider) recordWrapProvider(servingProvider);
       break;
     } catch (e) {
       wrapErr = e;

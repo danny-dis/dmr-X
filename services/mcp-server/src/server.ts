@@ -3466,7 +3466,7 @@ export function createDMRXMcpServer(config: DMRXMcpServerConfig = {}): {
         const cwd = resolveWithinWorkspace(params.cwd);
         const isWindows = process.platform === 'win32';
         const execOptions: any = { cwd, timeout: params.timeout_ms || 30000, encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 };
-        let finalCmd = cmd;
+        const finalCmd = cmd;
         if (isWindows) {
           // On Windows, use cmd.exe with stdin closed to prevent hangs on commands
           // that prompt for input (like `date` with no args). Redirect stdin from NUL.
