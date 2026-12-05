@@ -20,7 +20,7 @@ export DMRX_GATEWAY_URL="http://127.0.0.1:47113"
 export DMRX_DATA_DIR="${DMRX_DATA_DIR:-$HOME/.dmr-x-mcp-data}"
 
 export DMRX_MCP_TRANSPORT="${DMRX_MCP_TRANSPORT:-sse}"
-export DMRX_MCP_PORT="${DMRX_MCP_PORT:-3100}"
+export DMRX_MCP_PORT="${DMRX_MCP_PORT:-47114}"
 export DMRX_MCP_HOST="${DMRX_MCP_HOST:-127.0.0.1}"
 export DMRX_MCP_API_KEY="${DMRX_MCP_API_KEY:-test-mcp-key}"
 # Allow auto-registration of providers from catalog + .env on first boot.

@@ -2,7 +2,7 @@
 """Minimal MCP SSE client tester for DMR-X MCP server."""
 import json, sys, time, urllib.request, urllib.error, threading
 
-BASE = "http://127.0.0.1:3100"
+BASE = "http://127.0.0.1:47114"
 KEY = "test-mcp-key"
 HEADERS = {"Authorization": f"Bearer {KEY}"}
 

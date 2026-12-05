@@ -1,7 +1,7 @@
-# DMR-X always-on launcher.
+﻿# DMR-X always-on launcher.
 # Keeps the gateway running and the MCP+A2A (:47114) and G0DM0D3 (:47115)
 # companions alive alongside it. The gateway itself is started through PM2
-# (source code with all fixes) — the compiled binary lineage had
+# (source code with all fixes) â€” the compiled binary lineage had
 # false-corruption detection and silent data loss on restart, so it is never
 # launched from here.
 # Loads .env from user home and project directory (project overrides).
@@ -56,7 +56,7 @@ function Get-PortOwnerPids([int]$Port) {
 #
 # Mirrors isOurCompanion() in apps/gateway/src/lib/sidecar-boot.ts. The port
 # clearing below force-kills whatever it finds, and this launcher is not the only
-# thing that may hold the gateway port — a PM2-supervised gateway run from source
+# thing that may hold the gateway port â€” a PM2-supervised gateway run from source
 # reads the same .env and targets the same port. Killing blind would destroy that,
 # or any unrelated program that happens to be listening. A process we cannot
 # positively identify is never ours.
@@ -68,7 +68,7 @@ function Test-IsOurProcess([int]$ProcessId) {
     }
     if (-not $proc) { return $false }
     $cmd = "$($proc.CommandLine) $($proc.ExecutablePath)".Trim().ToLower()
-    if (-not $cmd) { return $false }   # unidentifiable — leave it alone
+    if (-not $cmd) { return $false }   # unidentifiable â€” leave it alone
     if ($cmd -like '*dmrx.exe*') { return $true }
     if ($cmd -like "*$($ProjectRoot.ToLower())*") {
         return ($cmd -like '*mcp-server*' -or
@@ -103,7 +103,7 @@ function Test-IsSourceGateway([int]$ProcessId) {
 # The gateway resolves its web UI from "<directory of the exe>\public" (see the
 # candidateDirs list in apps/gateway/src/server.ts). Deploying dmrx.exe on its own
 # leaves the API perfectly healthy while every browser request gets
-# {"error":"Not Found"} — index.html is absent, so the SPA fallback disables
+# {"error":"Not Found"} â€” index.html is absent, so the SPA fallback disables
 # itself. Keep the built UI beside the binary so that cannot happen.
 function Sync-GatewayUi {
     $srcDir = Join-Path $ProjectRoot 'apps\gateway\public'
@@ -136,7 +136,7 @@ function Load-EnvFile([string]$Path) {
         $line = $_
         # Strip a UTF-8 BOM off the first line. Without this the leading key
         # parses as "<BOM>PORT" and is silently dropped by every consumer.
-        if ($first) { $line = $line -replace '^﻿', ''; $first = $false }
+        if ($first) { $line = $line -replace '^ï»¿', ''; $first = $false }
         if ($line -match '^\s*#' -or $line -match '^\s*$') { return }
         if ($line -match '^([^=]+)=(.*)$') {
             $name = $matches[1].Trim()
@@ -183,7 +183,7 @@ Write-Log "Logs: $LogFile"
 Write-Log "Bun path: $BunDir"
 Write-Log "Gateway port: $GwPort"
 
-# Reap a gateway stranded on our port by a previous run — but only ever one of
+# Reap a gateway stranded on our port by a previous run â€” but only ever one of
 # ours. Companion ports (47114 / 47115) are deliberately NOT cleared here: the
 # supervisor loop below adopts a healthy companion and restarts a dead one, so
 # killing them on every boot would cause avoidable downtime for no benefit.
@@ -220,7 +220,7 @@ function Start-Companions {
     # ONE MCP instance on :47114 serving BOTH MCP and A2A.
     #
     # This used to force SSE on :3100 while the PM2 entry ran streamable-http
-    # on :47114, so TWO MCP servers ran side by side from the same dist — the
+    # on :47114, so TWO MCP servers ran side by side from the same dist â€” the
     # /mcp path only exists on streamable-http, so clients pointed at :3100
     # failed the initialize handshake while :47114 worked. A2A shares the port
     # with MCP by design (card at /.well-known/agent-card.json, JSON-RPC at
@@ -244,7 +244,7 @@ function Start-Companions {
         # isolation here, MCP inherits DMRX_DATA_DIR and shares ~/.dmr-x/data.db.
         #
         # $env: mutates the whole PowerShell process, so the override is scoped
-        # to this spawn and restored immediately — G0DM0D3 below and the gateway
+        # to this spawn and restored immediately â€” G0DM0D3 below and the gateway
         # itself must keep using the real data directory.
         $mcpDataDir = if ($env:DMRX_MCP_DATA_DIR) { $env:DMRX_MCP_DATA_DIR }
                       else { Join-Path $ProjectRoot '.dmrx-data-mcp' }
@@ -256,7 +256,7 @@ function Start-Companions {
                 -PassThru -NoNewWindow -ErrorAction SilentlyContinue
         } finally {
             # Setting 'Process' scope to $null unsets the variable, which is what
-            # we want when it was not set to begin with — assigning '' instead
+            # we want when it was not set to begin with â€” assigning '' instead
             # would leave an empty DMRX_DATA_DIR behind and send the gateway to
             # the wrong directory.
             [Environment]::SetEnvironmentVariable('DMRX_DATA_DIR', $prevDataDir, 'Process')
@@ -312,7 +312,7 @@ function Start-Companions {
 # Stop-Process only kills the PID it is given. G0DM0D3 runs as
 # `bun x tsx` -> `tsx/cli.mjs` -> `node`, and the port is held by the deepest
 # process, so killing the recorded wrapper leaves the actual server alive and
-# still bound to 47115 — the next Start-Companions then spawns a second one on
+# still bound to 47115 â€” the next Start-Companions then spawns a second one on
 # top of an orphan. taskkill /T takes the descendants with it.
 function Stop-ProcessTree($Proc) {
     if (-not $Proc) { return }
@@ -349,7 +349,7 @@ function Test-Pm2Available {
     }
 }
 
-# Start the gateway through PM2 — never the compiled binary.
+# Start the gateway through PM2 â€” never the compiled binary.
 #
 # The binary at $BinaryPath belongs to a buggy lineage (false-corruption
 # detection + silent data loss on restart). PM2 restores the saved process dump
@@ -412,7 +412,7 @@ while ($true) {
         continue
     }
     Stop-Companions
-    # Start via pm2 — never spawn the compiled binary (buggy lineage).
+    # Start via pm2 â€” never spawn the compiled binary (buggy lineage).
     if (-not (Start-GatewayViaPm2)) {
         Write-Log "Gateway did not start via pm2. Retrying in 10s..."
         Start-Sleep -Seconds 10

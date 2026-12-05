@@ -11,7 +11,7 @@
  *
  *   dmrx-gateway       the gateway, which owns its own companions.
  *                      `startCompanionServices()` spawns the MCP + A2A sidecar
- *                      (:3100) and G0DM0D3 (:7860); both spawn paths health-check
+ *                      (:47114) and G0DM0D3 (:7860); both spawn paths health-check
  *                      their port first and ADOPT a healthy server rather than
  *                      start a second one, and `reapStaleCompanions()` kills any
  *                      previous generation before binding. Declaring PM2 apps for

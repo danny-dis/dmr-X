@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # DMR-X always-on launcher (bash).
-# Starts the gateway (:47113) in a crash-restart loop. MCP+A2A (:3100) and
+# Starts the gateway (:47113) in a crash-restart loop. MCP+A2A (:47114) and
 # G0DM0D3 (:7860) are started by the gateway itself via startCompanionServices()
 # after listen (see apps/gateway/src/lib/sidecar-boot.ts).
 # On Windows prefer scripts/dev/run-alwayson.ps1 (run-gateway.bat).

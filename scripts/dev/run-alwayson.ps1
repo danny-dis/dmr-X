@@ -1,6 +1,6 @@
 # DMR-X always-on launcher (PowerShell).
 # Starts the gateway (:47113) in a crash-restart loop. On listen, the gateway
-# auto-boots MCP+A2A (:3100) and G0DM0D3 (:7860) via startCompanionServices()
+# auto-boots MCP+A2A (:47114) and G0DM0D3 (:7860) via startCompanionServices()
 # unless DMRX_MCP_AUTOSTART / DMRX_GODMODE_AUTOSTART are set to false.
 #
 # Used by scripts/dev/run-gateway.bat (Task Scheduler "DMR-X-Gateway").
