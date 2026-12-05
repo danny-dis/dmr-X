@@ -123,6 +123,15 @@ export {
 } from './lifecycle.js';
 
 export {
+  AgentTeamService,
+  agentTeamService,
+  type AgentTeam,
+  type AgentTeamMember,
+  type AgentTeamStep,
+  type CreateTeamJobInput,
+} from './agent-teams.js';
+
+export {
   RECEPTIONIST_AGENT_NAME,
   RECEPTIONIST_TOOLS,
   getReceptionistToolHandlers,
