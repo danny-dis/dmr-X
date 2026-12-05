@@ -88,6 +88,30 @@ export async function compressionRoutes(server: FastifyInstance): Promise<void> 
     }
   });
 
+  // Preview a compression pass over raw sample text (no cache/DB side effects).
+  server.post('/compression/preview', async (request, reply) => {
+    const parsed = CompressionPreviewSchema.safeParse(request.body);
+    if (!parsed.success) {
+      reply.status(400);
+      return { error: 'Invalid request', details: parsed.error.errors };
+    }
+    try {
+      const preview = await compressionService.previewCompression(parsed.data.text, {
+        engine: parsed.data.engine,
+        rtkOptions: parsed.data.rtkOptions,
+        cavemanOptions: parsed.data.cavemanOptions,
+        commentStripOptions: parsed.data.commentStripOptions as
+          import('../services/engines/comment-stripper').CommentStripOptions,
+        minTokensToCompress: parsed.data.minTokensToCompress,
+      });
+      return preview;
+    } catch (err) {
+      logger.error({ err }, 'Failed to preview compression');
+      reply.status(500);
+      return { error: 'Failed to preview compression' };
+    }
+  });
+
   // Get tenant compression config
   server.get('/compression/tenant/:tenantId', async (request, reply) => {
     const { tenantId } = request.params as { tenantId: string };

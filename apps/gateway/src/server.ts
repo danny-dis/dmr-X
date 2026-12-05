@@ -249,7 +249,7 @@ export async function createServer() {
       throw new Error('DMRX_ENCRYPTION_KEY must be exactly 64 hex characters (32 bytes) in production for AES-256-GCM encryption. Generate with: openssl rand -hex 32');
     }
   }
-  
+
   logger.info('Security validation passed for admin key and encryption key');
 
   // Initialize router
@@ -795,7 +795,6 @@ void (async () => {
     await server.register(registerWorkflowRoutes, { prefix: '/v1' });
     logger.info('All routes registered');
 
-  // Start the agent scheduler in the background — must not block the listener.
   // AgentScheduler.start() loads persisted jobs and polls every 30s; its
   // interval is unref()'d so it never keeps the event loop alive. A failure
   // here must never prevent the gateway from serving traffic.

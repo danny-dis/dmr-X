@@ -1,4 +1,4 @@
-import { Minimize2, Save, RotateCcw, RefreshCw, BarChart3 } from 'lucide-react';
+import { Minimize2, Save, RotateCcw, RefreshCw, BarChart3, Workflow } from 'lucide-react';
 import * as React from 'react';
 
 import { PageHeader, PageContainer } from '@/components/layout';
