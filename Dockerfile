@@ -87,22 +87,16 @@ RUN addgroup -g 1001 -S dmrx \
 
 WORKDIR /app
 
-# Copy package manifests for production install
-COPY package.json bun.lock ./
-COPY vendored/braces-safe/ vendored/braces-safe/
-COPY packages/ packages/
-COPY services/ services/
-COPY apps/ apps/
-
-# Install production dependencies only. Prunes devDependencies so the
-# final image doesn't carry test frameworks, type definitions, etc.
-RUN bun install --frozen-lockfile --production
-
-# Copy built artifacts from the builder stage
+# Copy the builder's installed tree verbatim. Reinstalling with
+# `bun install --production` here drops runtime packages that are also
+# root devDependencies (observed: @opentelemetry/api pruned despite being
+# a gateway dependency, crashing boot with MODULE_NOT_FOUND), and mixing
+# builder-copied workspace links with a separately pruned store leaves
+# dangling symlinks. One consistent install tree avoids both failure modes.
+COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages ./packages
 COPY --from=builder /app/services ./services
-COPY --from=builder /app/apps/gateway/dist ./apps/gateway/dist
-COPY --from=builder /app/apps/gateway/public ./apps/gateway/public
+COPY --from=builder /app/apps ./apps
 
 ENV NODE_ENV=production \
     PORT=3000 \
