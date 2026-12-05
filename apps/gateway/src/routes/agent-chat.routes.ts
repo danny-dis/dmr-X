@@ -31,6 +31,7 @@ import { getRegisteredToolDefinitions, normalizeAllowedTools, cleanupSandboxDir 
 import { runAgentChatLoop } from './agent-chat-loop.js';
 import { ownAgentRun, cancelAgentRun } from '../lib/agent-run-cancellation.js';
 import { parseQualityTarget } from '../utils/quality-target.js';
+import { agentSessionSharingRoutes } from './agent-session-sharing.routes.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -114,6 +115,7 @@ function resolveAgentToolsOrReject(
 // ---------------------------------------------------------------------------
 
 export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
+  await server.register(agentSessionSharingRoutes);
   /**
    * POST /agents/:instanceId/chat
    *

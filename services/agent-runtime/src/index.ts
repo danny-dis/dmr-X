@@ -7,6 +7,17 @@ export {
 } from './agent-runtime.js';
 
 export {
+  createSessionShare,
+  getSharedSession,
+  isValidSessionShareId,
+  listSessionShares,
+  revokeSessionShare,
+  type SessionShareGrant,
+  type SharedSessionMessage,
+  type SharedSessionView,
+} from './session-sharing.js';
+
+export {
   AgentScheduler,
   agentScheduler,
 } from './agent-scheduler.js';
