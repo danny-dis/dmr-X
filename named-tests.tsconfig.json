@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {"noEmit": true, "declaration": false, "declarationMap": false, "incremental": false, "types": ["node", "vitest/globals"]},
+  "include": ["tests/unit/mcp-agent-output-cap.test.ts"],
+  "exclude": ["node_modules", "**/dist/**"]
+}

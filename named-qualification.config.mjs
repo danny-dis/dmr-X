@@ -1,0 +1,3 @@
+import { defineConfig } from './node_modules/vitest/dist/config.js';
+import { backendAlias } from './vitest.config.ts';
+export default defineConfig({resolve:{alias:{...backendAlias,...(process.env.DMRX_NAMED_BASELINE === '1' ? {'../../services/mcp-server/src/server.js': new URL('./services/mcp-server/src/server.identity-baseline.ts', import.meta.url).pathname.replace(/^\/(?:([A-Za-z]):)/, '$1:')} : {})}},test:{env:{NODE_ENV:'test',DMRX_LOCAL_MODE:'false'},globals:true,environment:'node',include:['tests/unit/mcp-agent-output-cap.test.ts'],pool:'forks',maxWorkers:1,fileParallelism:false,testTimeout:20000,hookTimeout:30000}});

@@ -6,6 +6,7 @@
  */
 import { AdapterRegistry, OpenAIAdapter, AnthropicAdapter, OllamaAdapter, PollinationsImageAdapter } from '@dmr-x/adapters';
 import { initializeAdapters } from './adapter-init.js';
+import { namedAgentBindings, callNamedAgent } from './named-agent.js';
 import { ReplicateAdapter, StabilityAdapter } from '@dmr-x/adapters';
 import { ElevenLabsAdapter, DeepgramAdapter } from '@dmr-x/adapters';
 import { CohereAdapter, JinaAdapter, ComfyUIAdapter } from '@dmr-x/adapters';
@@ -3597,6 +3598,7 @@ export function createDMRXMcpServer(config: DMRXMcpServerConfig = {}): {
   // Tracks live dmrx_agent_* tool handles so we can unregister/update them
   // without restarting the MCP server when the gateway's subagent set changes.
   const registeredSubagentTools = new Map<string, any>();
+  const subagentDefinitions = new Map<string, any>();
 
   async function fetchSubagentDefs(): Promise<any[]> {
     const key = resolveGatewayKey();
@@ -3705,11 +3707,9 @@ export function createDMRXMcpServer(config: DMRXMcpServerConfig = {}): {
   async function refreshSubagentTools(): Promise<void> {
     try {
       const defs = await fetchSubagentDefs();
-      const desired = new Map<string, any>();
-      for (const def of defs) {
-        if (!def?.name) continue;
-        desired.set(`dmrx_agent_${slugifyAgentName(def.name)}`, def);
-      }
+      const desired = namedAgentBindings(defs);
+      subagentDefinitions.clear();
+      for (const [slug, def] of desired) subagentDefinitions.set(slug, def);
 
       // Unregister tools whose slug no longer exists in the gateway.
       for (const slug of [...registeredSubagentTools.keys()]) {
@@ -3759,40 +3759,10 @@ export function createDMRXMcpServer(config: DMRXMcpServerConfig = {}): {
                     isError: true,
                   };
                 }
-                const runRes = await fetch(`${gatewayUrl}/v1/agentic/dispatch`, {
-                  method: 'POST',
-                  headers: {
-                    'content-type': 'application/json',
-                    authorization: `Bearer ${key}`
-                  },
-                  body: JSON.stringify({ task: params.task, run: params.run ?? true, maxTokens: params.maxTokens ?? 4096 }),
-                });
-                const runJson: any = await runRes.json();
-                if (!runRes.ok) {
-                  return {
-                    content: [
-                      { type: 'text' as const, text: `Error: ${runJson?.error?.message || runRes.statusText}` },
-                    ],
-                    isError: true,
-                  };
-                }
-                return {
-                  content: [
-                    {
-                      type: 'text' as const,
-                      text: JSON.stringify(
-                        {
-                          subagent: def.name,
-                          content: runJson.content,
-                          model: runJson.model,
-                          usage: runJson.usage,
-                        },
-                        null,
-                        2,
-                      ),
-                    },
-                  ],
-                };
+                const target = subagentDefinitions.get(slug);
+                if (!target) throw new Error('Named agent is no longer available. Refresh the tool list.');
+                const result = await callNamedAgent(target.id, params, { get: dmrxGet, post: dmrxPost });
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] };
               } catch (err) {
                 return {
                   content: [
