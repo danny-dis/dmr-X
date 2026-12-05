@@ -70,6 +70,16 @@ const GeminiGenerateContentRequestSchema = z.object({
 });
 
 /**
+ * `:countTokens` accepts the same generation-style request shape as
+ * `:generateContent` (flat), or that whole request nested under
+ * `generateContentRequest` — both forms are sent by real Gemini clients.
+ */
+const GeminiCountTokensRequestSchema = z.union([
+  z.object({ generateContentRequest: GeminiGenerateContentRequestSchema }),
+  GeminiGenerateContentRequestSchema,
+]);
+
+/**
  * Shared handler for both the DMR-X path (`/v1/gemini/generateContent`) and
  * the Google-native path (`/v1beta/models/<model>:generateContent`).
  *
