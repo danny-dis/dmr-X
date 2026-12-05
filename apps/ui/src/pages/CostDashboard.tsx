@@ -42,7 +42,7 @@ export function CostDashboardPage() {
               <Link to="/performance">Performance</Link>
             </Button>
             <Button variant="ghost" size="sm" asChild>
-              <Link to="/health">Health</Link>
+              <Link to="/system-health">Health</Link>
             </Button>
             <Select value={String(days)} onValueChange={(v) => setDays(parseInt(v, 10))}>
               <SelectTrigger size="sm" className="w-36" aria-label="Date range">

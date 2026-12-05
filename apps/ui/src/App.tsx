@@ -101,7 +101,8 @@ export default function App() {
                 {/* Observability */}
                 <Route path="/observability" element={<ObservabilityPage />} />
                 <Route path="/performance" element={<PerformancePage />} />
-                <Route path="/health" element={<HealthPage />} />
+                <Route path="/system-health" element={<HealthPage />} />
+                <Route path="/health" element={<Navigate to="/system-health" replace />} />
 
                 {/* Runtime (new) */}
                 <Route path="/runtime" element={<RuntimePage />} />

@@ -164,7 +164,7 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
       instanceId: context.instanceId,
       agentDefinitionId: definition.id,
     });
-    if (claim.outcome === 'conflict') {
+    if (claim.outcome === 'conflict' || claim.owner.agentDefinitionId !== definition.id) {
       return reply.code(404).send({ error: { message: 'Conversation not found' } });
     }
     const isNewClaim = claim.outcome === 'claimed';
@@ -552,6 +552,11 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
         return reply.code(404).send({ error: { message: 'Agent instance not found or inactive' } });
       }
       resolvedInstanceId = context.instanceId;
+      const owner = agentSessionStore.getOwnership(conversationId);
+      if (!owner || owner.tenantId !== tenant.id || owner.agentInstanceId !== context.instanceId ||
+          owner.agentDefinitionId !== context.definition.id) {
+        return reply.code(404).send({ error: { message: 'No durable session to resume' } });
+      }
       const persisted = agentSessionStore.get(tenant.id, conversationId);
       if (!persisted) {
         return reply.code(404).send({ error: { message: 'No durable session to resume' } });
@@ -839,12 +844,10 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
    * SECURITY (session boundary): agentSessionStore.delete() is keyed on
    * conversationId ALONE, so calling it straight from the route let any
    * authenticated tenant delete another tenant's durable session by id and
-   * then reclaim that session's sandbox workspace. Authorization is now the
-   * same seam the resume path already used: load the session with a
-   * tenant.id-scoped get and require it to be bound to the :instanceId being
-   * addressed (and to that instance's definition) before deleting. A foreign
-   * tenant, a foreign instance, or an absent session are all reported
-   * identically so the response cannot be used to probe for session ids.
+   * then reclaim that session's sandbox workspace. Ownership metadata is
+   * checked without parsing the session, so an owner
+   * can explicitly delete corrupt state. Foreign or absent sessions all
+   * receive the same response.
    */
   server.delete('/agents/:instanceId/chat/:conversationId', async (request, reply) => {
     const tenant = (request as any).tenant;
@@ -860,14 +863,9 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
       return reply.code(404).send({ error: { message: 'No durable session to delete' } });
     }
 
-    const persisted = agentSessionStore.get(tenant.id, conversationId);
-    if (!persisted) {
-      return reply.code(404).send({ error: { message: 'No durable session to delete' } });
-    }
-    if (
-      persisted.agentInstanceId !== context.instanceId ||
-      persisted.agentDefinitionId !== context.definition.id
-    ) {
+    const owner = agentSessionStore.getOwnership(conversationId);
+    if (!owner || owner.tenantId !== tenant.id || owner.agentInstanceId !== context.instanceId ||
+        owner.agentDefinitionId !== context.definition.id) {
       return reply.code(404).send({ error: { message: 'No durable session to delete' } });
     }
 
@@ -894,6 +892,11 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
 
     const context = await agentRuntimeService.loadContext(instanceId, tenant.id);
     if (!context) {
+      return reply.code(404).send({ error: 'Conversation not found' });
+    }
+    const owner = agentSessionStore.getOwnership(conversationId);
+    if (!owner || owner.tenantId !== tenant.id || owner.agentInstanceId !== context.instanceId ||
+        owner.agentDefinitionId !== context.definition.id) {
       return reply.code(404).send({ error: 'Conversation not found' });
     }
     const persisted = agentSessionStore.get(tenant.id, conversationId);
@@ -963,6 +966,27 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
     // Get messages from conversation or request body
     let messages = body.messages ?? [];
     if (body.conversationId && messages.length === 0) {
+      const owner = agentSessionStore.getOwnership(body.conversationId);
+      if (!owner || owner.tenantId !== tenant.id || !owner.agentDefinitionId) {
+        return reply.code(404).send({ error: { message: 'Conversation not found' } });
+      }
+      const instance = await agentRegistryService.getInstance(owner.agentInstanceId);
+      if (!instance || instance.id !== owner.agentInstanceId || instance.tenantId !== tenant.id ||
+          instance.agentDefinitionId !== owner.agentDefinitionId) {
+        return reply.code(404).send({ error: { message: 'Conversation not found' } });
+      }
+      const definition = await agentRegistryService.getDefinition(owner.agentDefinitionId);
+      if (!definition || definition.id !== owner.agentDefinitionId) {
+        return reply.code(404).send({ error: { message: 'Conversation not found' } });
+      }
+      if (instanceId !== instance.id) {
+        // Names refer only to the owned definition, never another deployed ID.
+        const addressedInstance = await agentRegistryService.getInstance(instanceId);
+        if (addressedInstance || /^[0-9a-f-]{36}$/i.test(instanceId) ||
+            definition.tenantId !== tenant.id || definition.name !== instanceId) {
+          return reply.code(404).send({ error: { message: 'Conversation not found' } });
+        }
+      }
       const session = agentSessionStore.get(tenant.id, body.conversationId);
       if (session) {
         messages = session.state?.messages ?? [];

@@ -89,7 +89,7 @@ export function PerformancePage() {
               <Link to="/cost">Costs</Link>
             </Button>
             <Button variant="ghost" size="sm" asChild>
-              <Link to="/health">Health</Link>
+              <Link to="/system-health">Health</Link>
             </Button>
           </div>
         }

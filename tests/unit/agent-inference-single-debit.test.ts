@@ -16,6 +16,7 @@ import type { UnifiedRequest, UnifiedResponse } from '@dmr-x/core';
 
 import { markAdmittedAgentRequest, preflightModelRun } from '../../apps/gateway/src/lib/agent-admission.js';
 import { runAgentChatLoop } from '../../apps/gateway/src/routes/agent-chat-loop.js';
+import { registerToolHandler } from '../../apps/gateway/src/routes/tools.routes.js';
 import { createInitialState } from '../../packages/utils/src/index.js';
 import {
   wrapAccountedExecutor,
@@ -493,18 +494,20 @@ async function runAuxiliaryScenario(options: {
   return { result: await runAgentChatLoop(args), router };
 }
 
-async function runTerminalScenario(phase: 'summary' | 'recovery', second: UnifiedResponse | Error) {
+async function runTerminalScenario(phase: 'summary' | 'recovery', second: UnifiedResponse | Error, route = vi.fn()) {
   const conversation = createInitialState('terminal-conv');
   conversation.messages = [{ role: 'user', content: 'hello' }];
   const first = makeResponse({ message: phase === 'summary' ? {
     role: 'assistant', content: '',
-    tool_calls: [{ id: 'pending', type: 'function', function: { name: 'unknown', arguments: '{}' } }],
+    tool_calls: [{ id: 'executed', type: 'function', function: { name: 'terminal_fixture', arguments: '{}' } }],
   } : { role: 'assistant', content: '<thought>hidden</thought>' } });
-  const route = vi.fn().mockResolvedValueOnce({ response: first });
+  registerToolHandler('terminal_fixture', async () => ({ checked: true }));
+  route.mockResolvedValueOnce({ response: first });
+  if (phase === 'summary') route.mockResolvedValueOnce({ response: makeResponse({ message: { role: 'assistant', content: '<thought>hidden</thought>' } }) });
   if (second instanceof Error) route.mockRejectedValueOnce(second);
   else route.mockResolvedValueOnce({ response: second });
   return runAgentChatLoop({
-    conversation, maxSteps: 1, model: 'prov-a/model-a', agentTools: [], agentToolDefs: [], body: {},
+    conversation, maxSteps: 4, model: 'prov-a/model-a', agentTools: [], agentToolDefs: [], body: {}, freeOnly: true,
     requestId: 'terminal', tenant: { id: 'tenant-1', name: 'tenant-1' },
     router: { route, getCandidates: () => [], getEffectiveCostFilter: () => 'all' },
     context: { definition: {} }, stream: false, onStreamEvent: () => {},

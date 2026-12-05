@@ -15,6 +15,7 @@ import {
   runJobPass,
   deliverJob,
   readBoard,
+  deliverJob,
   type TaskExecutor,
   type Job,
   type JobTask,
@@ -204,15 +205,44 @@ describe('runJobPass', () => {
     expect(result.ranTaskIds).toEqual([]);
   });
 
-  // Terminal states must not be silent: a completed job carries the Receptionist's
-  // structural verification in its result; a failed one gets an escalation entry.
+  // Scheduling completion and semantic delivery are separate durable states.
   it('records acceptance verification on completion and escalation on failure', async () => {
     const done = makeJob({ acceptanceCriteria: ['does X'] } as Partial<Job>);
-    makeTask(done.id, 1);
-    await runJobPass(TENANT, done.id, succeeds);
+    const task = makeTask(done.id, 1);
+    await runJobPass(TENANT, done.id, async () => ({
+      ok: true, agentName: 'agent-a', summary: 'fixture X result: 2 + 2 = 4', artifacts: ['out.ts'],
+    }));
 
     const finished = await runJobPass(TENANT, done.id, succeeds);
     expect(finished.state).toBe('complete');
+    const unverified = jobStore.getJob(TENANT, done.id)!;
+    expect(unverified.status).toBe('verifying');
+    expect(unverified.result).toMatchObject({ allTasksCompleted: true, passed: false,
+      criteria: [{ text: 'does X', status: 'unverified' }] });
+    expect(readBoard(TENANT, done.id)).toHaveLength(1);
+    const output = jobStore.getTask(TENANT, task.id)?.output as any;
+    expect(output.deliverable.artifacts).toEqual(['out.ts']);
+    const observed = output.deliverable.summary as string;
+    expect(observed).toBe('fixture X result: 2 + 2 = 4');
+    const match = /^fixture X result: (\d+) \+ (\d+) = (\d+)$/.exec(observed);
+    expect(match).not.toBeNull();
+    expect(Number(match![1]) + Number(match![2])).toBe(Number(match![3]));
+    const criterion = { text: 'does X', status: 'met', evidence: `Checked ${match![1]} + ${match![2]} = ${match![3]}` };
+    for (const verification of [undefined, { passed: true, criteria: [] },
+      { passed: true, criteria: [{ ...criterion, evidence: '  ' }] },
+      { passed: true, criteria: [criterion, criterion] },
+      { passed: true, criteria: [{ ...criterion, text: 'foreign' }] }]) {
+      const rejected: any = await deliverJob({ tenantId: TENANT }, { jobId: done.id, verification });
+      expect(rejected.error).toBeTruthy();
+      expect(jobStore.getJob(TENANT, done.id)?.status).toBe('verifying');
+      expect((jobStore.getJob(TENANT, done.id)?.result as any).passed).toBe(false);
+    }
+    const delivered: any = await deliverJob({ tenantId: TENANT }, {
+      jobId: done.id, verification: { passed: true, criteria: [criterion] },
+    });
+    expect(delivered.status).toBe('delivered');
+    expect(jobStore.getJob(TENANT, done.id)?.status).toBe('delivered');
+    expect((jobStore.getJob(TENANT, done.id)?.decisionLog as any[]).at(-1)).toMatchObject({ action: 'deliver_job', passed: true });
     const result: any = jobStore.getJob(TENANT, done.id)?.result;
     expect(result?.passed).toBe(false);
     expect(result?.criteria?.[0]?.status).toBe('unverified');

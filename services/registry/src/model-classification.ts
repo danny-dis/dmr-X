@@ -5,11 +5,11 @@
  * with optional verification probes to detect stale catalog data.
  */
 
-import { getDb, createNamespacedCache } from '@dmr-x/db';
+import { getDb } from '@dmr-x/db';
 import { logger } from '@dmr-x/utils';
 import { PROVIDER_CATALOG, type ModelTemplate, type PricingTier } from './provider-catalog.js';
+import { resolveModelPrice } from './discovered-pricing.js';
 
-const cache = createNamespacedCache('model-class');
 
 // ---------------------------------------------------------------------------
 // Types
@@ -37,10 +37,18 @@ export interface ModelClassification {
 export interface VerificationResult {
   providerId: string;
   modelId: string;
+  /** False means not proven free, not necessarily paid. */
   isActuallyFree: boolean;
   responseStatus: number;
   error?: string;
+  /** The time of this check; retained name for compatibility, not billing proof. */
   verifiedAt: Date;
+  verificationStatus: 'unverified';
+  reason: string;
+  /** Catalog classification only, never account-level entitlement evidence. */
+  pricingTier: PricingTier;
+  /** Reachability of the metadata endpoint, not successful inference. */
+  availability: 'available' | 'unavailable' | 'unknown';
 }
 
 // ---------------------------------------------------------------------------
@@ -60,9 +68,10 @@ export function classifyPricingTier(model: ModelTemplate): PricingTier {
     return model.freeTier.monthlyTokenBudget > 0 ? 'free' : 'free_with_limits';
   }
 
-  const inputCost = model.inputCostPer1M ?? 0;
-  const outputCost = model.outputCostPer1M ?? 0;
-  return (inputCost > 0 || outputCost > 0) ? 'paid' : 'free';
+  const inputCost = resolveModelPrice(model.inputCostPer1M);
+  const outputCost = resolveModelPrice(model.outputCostPer1M);
+  if ((inputCost !== null && inputCost > 0) || (outputCost !== null && outputCost > 0)) return 'paid';
+  return inputCost === 0 && outputCost === 0 ? 'free' : 'unknown';
 }
 
 /**
@@ -130,10 +139,11 @@ export function classifyModel(
 // ---------------------------------------------------------------------------
 
 /**
- * Verify if a model is actually free by sending a minimal request.
- * Caches results for 24 hours.
- *
- * WARNING: This actually calls the provider API. Use sparingly.
+ * Check catalog pricing and optional model-metadata availability. Neither an
+ * HTTP response nor catalog free-tier metadata proves this account's billing
+ * entitlement. These inputs cannot establish isActuallyFree=true.
+ * No inference request is sent: even a tiny completion can charge the account.
+ * Legacy provider/model-only verification caches are deliberately not read.
  */
 export async function verifyModelFree(
   providerId: string,
@@ -141,45 +151,40 @@ export async function verifyModelFree(
   apiKey?: string,
   baseUrl?: string,
 ): Promise<VerificationResult> {
-  const cacheKey = `verified:${providerId}:${modelId}`;
-  const cached = cache.get(cacheKey);
-  if (cached) {
-    try {
-      return JSON.parse(cached);
-    } catch { /* ignore */ }
-  }
-
+  const result: VerificationResult = {
+    providerId,
+    modelId,
+    isActuallyFree: false,
+    responseStatus: 0,
+    verifiedAt: new Date(),
+    verificationStatus: 'unverified',
+    reason: 'Account-scoped billing entitlement cannot be verified from catalog metadata or HTTP availability.',
+    pricingTier: 'unknown',
+    availability: 'unknown',
+  };
   const provider = PROVIDER_CATALOG.find(p => p.id === providerId);
   if (!provider) {
-    return {
-      providerId,
-      modelId,
-      isActuallyFree: false,
-      responseStatus: 0,
-      error: 'Provider not found in catalog',
-      verifiedAt: new Date(),
-    };
+    return { ...result, error: 'Provider not found in catalog' };
+  }
+
+  const model = provider.models.find(m => m.id === modelId);
+  result.pricingTier = model ? model.pricingTier ?? classifyPricingTier(model) : 'unknown';
+  if (result.pricingTier === 'paid' || result.pricingTier === 'subscription_only') {
+    return result;
   }
 
   const effectiveBaseUrl = baseUrl || provider.baseUrl;
   const effectiveApiKey = apiKey || process.env[provider.envKey] || '';
 
   if (!effectiveApiKey && provider.authMethod !== 'none') {
-    return {
-      providerId,
-      modelId,
-      isActuallyFree: false,
-      responseStatus: 0,
-      error: 'No API key available for verification',
-      verifiedAt: new Date(),
-    };
+    return { ...result, error: 'No API key available for availability probe' };
   }
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const url = `${effectiveBaseUrl}/chat/completions`;
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
+    const url = `${effectiveBaseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(modelId)}`;
+    const headers: Record<string, string> = {};
 
     if (provider.authMethod === 'bearer') {
       headers['Authorization'] = `Bearer ${effectiveApiKey}`;
@@ -187,53 +192,29 @@ export async function verifyModelFree(
       headers['x-api-key'] = effectiveApiKey;
     }
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-
     const response = await fetch(url, {
-      method: 'POST',
+      method: 'GET',
       headers,
       signal: controller.signal,
-      body: JSON.stringify({
-        model: modelId,
-        messages: [{ role: 'user', content: 'hi' }],
-        max_tokens: 1,
-      }),
+      redirect: 'error',
     });
 
-    clearTimeout(timeout);
-
-    // Check if response indicates payment required
-    const isFree = response.status !== 402 && response.status !== 403;
-
-    const result: VerificationResult = {
-      providerId,
-      modelId,
-      isActuallyFree: isFree,
-      responseStatus: response.status,
-      verifiedAt: new Date(),
-    };
-
-    // Cache for 24 hours
-    cache.set(cacheKey, JSON.stringify(result), 86400);
-
-    if (!isFree) {
-      logger.warn(
-        { providerId, modelId, status: response.status },
-        'Model verification: model is NOT free (catalog may be stale)'
-      );
-    }
-
-    return result;
-  } catch (error) {
+    // Release the unused body without reading untrusted payloads or waiting on
+    // an arbitrary stream's cancellation promise. Cleanup cannot create proof.
+    void response.body?.cancel().catch(() => {});
     return {
-      providerId,
-      modelId,
-      isActuallyFree: false,
-      responseStatus: 0,
-      error: error instanceof Error ? error.message : 'Unknown error',
-      verifiedAt: new Date(),
+      ...result,
+      responseStatus: response.status,
+      availability: response.ok ? 'available' : 'unavailable',
+      ...(response.ok ? {} : { error: `Model metadata probe returned HTTP ${response.status}; billing remains unverified.` }),
     };
+  } catch {
+    return {
+      ...result,
+      error: controller.signal.aborted ? 'Model metadata probe timed out' : 'Model metadata probe failed',
+    };
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -444,17 +425,23 @@ export interface BatchVerificationResult {
   freeCount: number;
   paidCount: number;
   errorCount: number;
+  unverifiedCount: number;
   models: Array<{
     modelId: string;
     isFree: boolean;
     status: number;
     error?: string;
+    verificationStatus: VerificationResult['verificationStatus'];
+    reason: string;
+    pricingTier: PricingTier;
+    availability: VerificationResult['availability'];
   }>;
 }
 
 /**
- * Batch-verify which models are free for a given provider.
- * Probes each model with a minimal chat completion request.
+ * Check catalog pricing and model-metadata availability without generating
+ * inference or persisting unproven billing classifications. Counts partition
+ * catalog-paid/subscription, errors, and unverified (not proven free) models.
  * Concurrency-limited to avoid rate limits.
  */
 export async function batchVerifyFree(
@@ -470,6 +457,7 @@ export async function batchVerifyFree(
   let freeCount = 0;
   let paidCount = 0;
   let errorCount = 0;
+  let unverifiedCount = 0;
 
   // Process in batches to limit concurrency
   for (let i = 0; i < models.length; i += concurrency) {
@@ -483,14 +471,21 @@ export async function batchVerifyFree(
             isFree: result.isActuallyFree,
             status: result.responseStatus,
             error: result.error,
+            verificationStatus: result.verificationStatus,
+            reason: result.reason,
+            pricingTier: result.pricingTier,
+            availability: result.availability,
           };
         } catch {
-          errorCount++;
           return {
             modelId: m.model_id,
             isFree: false,
             status: 0,
             error: 'Verification failed',
+            verificationStatus: 'unverified' as const,
+            reason: 'Account billing entitlement was not verified.',
+            pricingTier: 'unknown' as const,
+            availability: 'unknown' as const,
           };
         }
       }),
@@ -498,45 +493,20 @@ export async function batchVerifyFree(
 
     for (const r of batchResults) {
       results.push(r);
-      if (r.error) {
+      if (r.pricingTier === 'paid' || r.pricingTier === 'subscription_only') {
+        paidCount++;
+      } else if (r.error) {
         errorCount++;
       } else if (r.isFree) {
         freeCount++;
-        // Persist free classification
-        saveClassification({
-          providerId,
-          modelId: r.modelId,
-          pricingTier: 'free',
-          inputCostPer1M: 0,
-          outputCostPer1M: 0,
-          hasFreeTier: true,
-          rateLimits: null,
-          monthlyBudget: 0,
-          verifiedFree: true,
-          lastVerification: new Date(),
-          source: 'verified',
-        });
       } else {
-        paidCount++;
-        saveClassification({
-          providerId,
-          modelId: r.modelId,
-          pricingTier: 'paid',
-          inputCostPer1M: 0,
-          outputCostPer1M: 0,
-          hasFreeTier: false,
-          rateLimits: null,
-          monthlyBudget: 0,
-          verifiedFree: false,
-          lastVerification: new Date(),
-          source: 'verified',
-        });
+        unverifiedCount++;
       }
     }
   }
 
   logger.info(
-    { providerId, total: models.length, free: freeCount, paid: paidCount, errors: errorCount },
+    { providerId, total: models.length, free: freeCount, paid: paidCount, errors: errorCount, unverified: unverifiedCount },
     'Batch free verification complete',
   );
 
@@ -546,6 +516,7 @@ export async function batchVerifyFree(
     freeCount,
     paidCount,
     errorCount,
+    unverifiedCount,
     models: results,
   };
 }

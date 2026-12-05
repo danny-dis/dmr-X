@@ -22,6 +22,12 @@ vi.mock('@dmr-x/agent-runtime', () => ({
   agentSessionStore: {
     locks: new Map<string, Promise<void>>(),
     get: vi.fn(() => mocks.persisted),
+    getOwnership: vi.fn((conversationId: string) => {
+      const p = mocks.persisted;
+      return p?.id === conversationId ? {
+        tenantId: p.tenantId, agentInstanceId: p.agentInstanceId, agentDefinitionId: p.agentDefinitionId,
+      } : null;
+    }),
     claim: vi.fn((input: any) => {
       const p = mocks.persisted;
       if (!p) {

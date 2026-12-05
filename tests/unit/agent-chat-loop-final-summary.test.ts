@@ -4,6 +4,8 @@ import { getDb } from '../../packages/db/src/client.js';
 import { openIsolatedTestDb } from './isolated-db.js';
 import { createInitialState } from '../../packages/utils/src/index.js';
 import { runAgentChatLoop } from '../../apps/gateway/src/routes/agent-chat-loop.js';
+import { registerToolHandler } from '../../apps/gateway/src/routes/tools.routes.js';
+import { isTrustedExternalAccounting } from '../../services/router/src/inference-accounting.js';
 
 /** Hard-cap terminal receipts preserve actual evidence without unbudgeted summary inference. */
 
@@ -80,6 +82,7 @@ function buildLoopArgs(overrides: Partial<LoopArgs> = {}): LoopArgs {
 describe('agent-chat-loop: truthful hard-cap terminal receipt', () => {
   beforeAll(async () => {
     testDb = await openIsolatedTestDb('dmrx-final-summary-');
+    registerToolHandler('test_tool', async () => ({ evidence: 'observed fixture result' }));
   });
 
   beforeEach(() => {
@@ -159,12 +162,15 @@ describe('agent-chat-loop: truthful hard-cap terminal receipt', () => {
       .mockResolvedValueOnce({ response: toolCallTurn('call_0') })
       .mockResolvedValueOnce({ response: toolCallTurn('call_1') })
       .mockRejectedValueOnce(new Error('provider exhausted'));
-
-    const result = await runAgentChatLoop(
-      buildLoopArgs({ router: { route } as any, maxSteps: 2 }),
-    );
-
-    // Never an empty string, but never mistakable for the agent's own answer.
+    const args = buildLoopArgs({ router: { route } as any, maxSteps: 4, holdId: 'fixture-hold', freeOnly: true });
+    const result = await runAgentChatLoop(args);
+    expect(route).toHaveBeenCalledTimes(3);
+    for (const [request] of route.mock.calls) {
+      expect(isTrustedExternalAccounting(request)).toBe(true);
+      expect(request.metadata.freeTierStrategy).toBe('free_only');
+    }
+    expect(route.mock.calls[2][0].tools == null || route.mock.calls[2][0].tools.length === 0).toBe(true);
+    expect(result.allSteps[0].tool_results[0].result).toEqual({ evidence: 'observed fixture result' });
     expect(result.lastResponseText.trim()).not.toBe('');
     expect(result.lastResponseText).toContain('[dmr-x] Run interrupted:');
     expect(result.lastResponseText).toContain('not executed');

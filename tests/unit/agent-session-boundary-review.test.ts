@@ -4,16 +4,16 @@
  *  1. DELETE /agents/:instanceId/chat/:conversationId called the GLOBAL
  *     agentSessionStore.delete(conversationId): no tenant scoping, no
  *     instance/definition binding, and it reclaimed the sandbox workspace of a
- *     conversation the caller did not own. It now mirrors the resume seam
- *     (tenant.id-scoped load + instance/definition equality -> 404).
+ *     conversation the caller did not own. Ownership metadata is checked
+ *     against the tenant, instance, and definition before deletion.
  *  2. parsedResumeBody() dropped body.model, so the resume handler could never
  *     reach the resolveAgentModel policy gate and a resume-time model override
  *     was silently ignored.
  *  3. The cancel seam only did a tenant-scoped get: any instance of the tenant
  *     could cancel a sibling instance's session. Bound the same way.
  *
- * The store mock is TENANT-AWARE (keyed tenantId::conversationId) so these
- * tests prove the route scopes its lookup, not just that it calls `get`.
+ * The store mock is keyed tenantId::conversationId. Its getOwnership lookup
+ * projects the stored owner without reading the conversation state.
  */
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,6 +45,18 @@ vi.mock('@dmr-x/agent-runtime', () => ({
     get: vi.fn((tenantId: string, conversationId: string) =>
       mocks.sessions.get(`${tenantId}::${conversationId}`) ?? null,
     ),
+    getOwnership: vi.fn((conversationId: string) => {
+      for (const [key, row] of mocks.sessions) {
+        if (key === `${row.tenantId}::${conversationId}`) {
+          return {
+            tenantId: row.tenantId,
+            agentInstanceId: row.agentInstanceId,
+            agentDefinitionId: row.agentDefinitionId,
+          };
+        }
+      }
+      return null;
+    }),
     upsert: (...args: unknown[]) => mocks.upsert(...args),
     persistRunSteps: (...args: unknown[]) => mocks.persistRunSteps(...args),
     listForInstance: vi.fn(() => []),

@@ -34,7 +34,9 @@ const context = {
 beforeEach(async () => {
   vi.clearAllMocks(); m.locks.clear(); context.definition.allowedTools = [];
   m.loadContext.mockResolvedValue(context); m.markReady.mockResolvedValue(undefined);
-  m.claim.mockReturnValue({ outcome: 'claimed' });
+  m.claim.mockImplementation((input: any) => ({ outcome: 'claimed', owner: {
+    tenantId: input.tenantId, agentInstanceId: input.instanceId, agentDefinitionId: input.agentDefinitionId,
+  } }));
   m.preflight.mockResolvedValue({ admitted: false, status: 402, reason: 'fixture budget refusal' });
   m.release.mockResolvedValue(undefined);
   app = Fastify({ logger: false });

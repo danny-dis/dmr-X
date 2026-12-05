@@ -137,7 +137,7 @@ export const NAV_GROUPS: NavGroup[] = [
       },
       {
         label: 'Health',
-        path: '/health',
+        path: '/system-health',
         icon: HeartPulse,
         description: 'Gateway & provider health',
       },
