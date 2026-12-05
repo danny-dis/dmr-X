@@ -446,7 +446,9 @@ function insertModelProfiles(
  * Discovered models are enriched with catalog data (costs, context windows,
  * capabilities) when available.
  */
-export async function autoRegisterProviders(): Promise<string[]> {
+export async function autoRegisterProviders(
+  options: { discoveryProviderIds?: readonly string[] } = {},
+): Promise<string[]> {
   const registered: string[] = [];
   const db = getDb();
   const catalogLookup = buildCatalogLookup();
@@ -568,7 +570,11 @@ export async function autoRegisterProviders(): Promise<string[]> {
       // silently lists models the provider has removed (the Gemini entries
       // listed several ids that 404 upstream). The catalog is kept only to
       // enrich what the API does not publish (costs, ranks, free-tier limits).
-      const canDiscover = template.apiFormat === 'openai' && !!template.baseUrl;
+      // Omitted scope preserves existing gateway/registry callers. An explicit
+      // empty scope still seeds the static catalog but cannot attempt discovery
+      // through either the primary or empty-catalog fallback path below.
+      const canDiscover = template.apiFormat === 'openai' && !!template.baseUrl &&
+        (options.discoveryProviderIds === undefined || options.discoveryProviderIds.includes(template.id));
       let discoveredLive = false;
       if (canDiscover && !isLocalProviderUnconfigured(template)) {
         try {

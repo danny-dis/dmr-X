@@ -31,7 +31,7 @@ import path from 'node:path';
 
 import { MCPClient, type MCPServerConfig } from '@dmr-x/mcp-client';
 import { initDb, closeDb } from '@dmr-x/db';
-import { registryService, autoRegisterProviders } from '@dmr-x/registry';
+import { registryService, autoRegisterProviders, PROVIDER_CATALOG } from '@dmr-x/registry';
 import { getTelemetryService, type TelemetryConfig } from '@dmr-x/telemetry';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { runWithRequestHeaders } from './tenant-key.js';
@@ -55,6 +55,7 @@ import {
   resolveConfig,
   resolveConfigInt,
   resolveConfigBool,
+  resolveModelDiscoveryProviders,
   type McpConfigFile,
 } from './config.js';
 import { createDMRXMcpServer, reconcileExternalTools, type DMRXMcpServerConfig } from './server.js';
@@ -1083,6 +1084,10 @@ async function disposeAndExit(client: MCPClient | null, code: number): Promise<v
 
 async function main(): Promise<void> {
   const configFile = loadConfigFile();
+  // Validate startup discovery authority before building connectors/telemetry.
+  // MCP inference proxies through the gateway; seeding its own static catalog
+  // must not implicitly authorize probes of every known provider.
+  const discoveryProviderIds = resolveModelDiscoveryProviders(configFile, PROVIDER_CATALOG.map(p => p.id));
   const transport = resolveConfig(configFile, 'transport', 'DMRX_MCP_TRANSPORT', 'stdio').toLowerCase();
   const { mcpConfig, externalMcpClient, telemetryConfig: tc } = await buildConfig();
   telemetryConfig = tc;
@@ -1145,7 +1150,7 @@ async function main(): Promise<void> {
     // Seed providers from the local catalog + .env keys into our own DB, then
     // load the routing candidate pool so the Router can actually route.
     try {
-      const registered = await autoRegisterProviders();
+      const registered = await autoRegisterProviders({ discoveryProviderIds });
       console.log(`Auto-registered ${registered.length} providers for MCP server.`);
     } catch (regErr) {
       console.error('Provider auto-register failed (candidates may be empty):', regErr);

@@ -72,6 +72,9 @@ export interface McpConfigFile {
     enableDecomposition?: boolean;
   };
 
+  /** Startup /models discovery is opt-in; IDs refer to the provider catalog. */
+  modelDiscovery?: { providers?: string[] };
+
   /** Adapter configurations keyed by provider ID */
   adapters?: Record<string, {
     baseUrl?: string;
@@ -391,6 +394,33 @@ export function resolveConfigBool(
     return defaultValue;
   }
   return defaultValue;
+}
+
+/**
+ * Explicit authority for MCP startup model discovery, separate from external
+ * MCP connectors. Empty/omitted means no provider probes. Do not coerce truthy
+ * strings or silently broaden malformed policy; errors never echo key values.
+ */
+export function resolveModelDiscoveryProviders(
+  configFile: McpConfigFile | null,
+  knownProviderIds: readonly string[],
+): string[] {
+  const invalid = () => new Error('Invalid MCP model discovery configuration: use an array of unique catalog provider IDs');
+  const env = process.env.DMRX_MCP_MODEL_DISCOVERY_PROVIDERS;
+  let raw: unknown;
+  if (env !== undefined) {
+    try { raw = JSON.parse(env); } catch { throw invalid(); }
+  } else {
+    const policy = configFile?.modelDiscovery;
+    if (policy === undefined) return [];
+    if (policy === null || typeof policy !== 'object' || Array.isArray(policy)) throw invalid();
+    raw = policy.providers ?? [];
+    if (policy.providers === null) throw invalid();
+  }
+  if (!Array.isArray(raw) || raw.some(id => typeof id !== 'string' || !knownProviderIds.includes(id)) || new Set(raw).size !== raw.length) {
+    throw invalid();
+  }
+  return [...raw];
 }
 
 // ---------------------------------------------------------------------------
