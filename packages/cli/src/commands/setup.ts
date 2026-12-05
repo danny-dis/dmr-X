@@ -13,6 +13,8 @@ import chalk from 'chalk';
 import { Command } from 'commander';
 import ora from 'ora';
 
+import { writeClaudeSettings } from '../lib/client-claude';
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -173,15 +175,12 @@ interface SetupStep {
 }
 
 function setupClaudeCode(baseUrl: string, apiKey: string): SetupStep {
-  const dir = join(homedir(), '.claude');
-  const filePath = join(dir, 'settings.json');
-  const backup = backupFile(filePath);
-  const config = readJSON(filePath);
-  const projectSettings = (config.projectSettings as Record<string, unknown>) || {};
-  projectSettings['dmr-x'] = { baseUrl, apiKey };
-  config.projectSettings = projectSettings;
-  safeWriteFile(filePath, JSON.stringify(config, null, 2) + '\n');
-  return { name: 'Claude Code', file: filePath, backup };
+  // Real Claude Code settings: ~/.claude/settings.json `env` keys
+  // (ANTHROPIC_BASE_URL root, ANTHROPIC_API_KEY gateway key, model aliases).
+  // Backup/merge/malformed-JSON handling lives in client-claude.ts.
+  const filePath = join(homedir(), '.claude', 'settings.json');
+  const result = writeClaudeSettings({ settingsPath: filePath, baseUrl, apiKey });
+  return { name: 'Claude Code', file: result.file, backup: result.backup };
 }
 
 function setupOpencode(baseUrl: string, apiKey: string): SetupStep {
