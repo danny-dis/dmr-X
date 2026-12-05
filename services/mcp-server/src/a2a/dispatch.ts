@@ -98,6 +98,7 @@ export async function dispatchTask(taskId: string, headers: RequestHeaders): Pro
   if (!task) throw new Error(`Task ${taskId} not found`);
 
   tm.setStatus(taskId, 'working');
+  const taskController = tm.registerController(taskId);
 
   const gatewayUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:3000';
   const apiKey = resolveGatewayKey(headers);

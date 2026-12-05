@@ -1104,7 +1104,24 @@ async function main(): Promise<void> {
     setA2ABearerPolicy(a2aPolicy);
     installAuthenticatedOwnerResolver(a2aPolicy);
     const dbPath = process.env.DMRX_A2A_DB_PATH || '';
-    initPersistence({ dbPath: dbPath || undefined });
+    const { waitForPersistenceReady, isPersistenceDurable } = await import('./a2a/persistence.js');
+    if (process.env.NODE_ENV === 'production' && mcpConfig.a2a?.agentCard?.url && !mcpConfig.a2a.agentCard.url.startsWith('https://')) {
+      console.error('FATAL: A2A Agent Card URL must use HTTPS in production.');
+      await disposeAndExit(externalMcpClient, 1);
+      return;
+    }
+    if (process.env.NODE_ENV === 'production' && !dbPath) {
+      console.error('FATAL: DMRX_A2A_DB_PATH must be set when A2A is enabled in production.');
+      await disposeAndExit(externalMcpClient, 1);
+      return;
+    }
+    await initPersistence({ dbPath: dbPath || undefined });
+    await waitForPersistenceReady();
+    if (process.env.NODE_ENV === 'production' && !isPersistenceDurable()) {
+      console.error('FATAL: A2A durable persistence could not be initialized in production.');
+      await disposeAndExit(externalMcpClient, 1);
+      return;
+    }
   }
 
   // Start telemetry service (Prometheus metrics + OTel tracing)

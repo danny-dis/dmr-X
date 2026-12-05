@@ -16,6 +16,7 @@
 
 import { V1_METHODS, V1_TASK_STATES, legacyV1Request, wireTask, wireV1Response, wireV1StreamResponses } from './v1-codec.js';
 import type { RequestHeaders } from '../tenant-key.js';
+import { validateWebhookUrl } from './security.js';
 import { dispatchTask } from './dispatch.js';
 import { resolveOwnerId, type OwnerId } from './owner.js';
 import { assertWebhookUrlAllowed, WebhookPolicyError } from './egress.js';
@@ -112,6 +113,42 @@ export interface StreamSink {
 }
 
 const VALID_PART_KINDS = new Set(['text', 'file', 'data']);
+const V1_STATE: Record<string, string> = {
+  submitted: 'TASK_STATE_SUBMITTED',
+  working: 'TASK_STATE_WORKING',
+  'input-required': 'TASK_STATE_INPUT_REQUIRED',
+  completed: 'TASK_STATE_COMPLETED',
+  canceled: 'TASK_STATE_CANCELED',
+  failed: 'TASK_STATE_FAILED',
+  rejected: 'TASK_STATE_REJECTED',
+  'auth-required': 'TASK_STATE_AUTH_REQUIRED',
+  unknown: 'TASK_STATE_UNKNOWN',
+};
+
+function normalizeRole(role: unknown): 'user' | 'agent' | null {
+  if (role === 'user' || role === 'ROLE_USER') return 'user';
+  if (role === 'agent' || role === 'ROLE_AGENT') return 'agent';
+  return null;
+}
+
+function toWireMessage(message: TaskMessage, version?: string): TaskMessage {
+  if (version !== '1.0') return message;
+  return { ...message, role: message.role === 'user' ? 'ROLE_USER' as never : 'ROLE_AGENT' as never };
+}
+
+function toWireTask(task: Task, version?: string): Task {
+  if (version !== '1.0') return task;
+  return {
+    ...task,
+    status: {
+      ...task.status,
+      state: V1_STATE[task.status.state] || 'TASK_STATE_UNKNOWN',
+      ...(task.status.message ? { message: toWireMessage(task.status.message, version) } : {}),
+    },
+    history: task.history.map((m) => toWireMessage(m, version)),
+  };
+}
+
 
 function normalizeRole(role: unknown): 'user' | 'agent' | null {
   if (role === 'user' || role === 'ROLE_USER') return 'user';

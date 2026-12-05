@@ -94,6 +94,36 @@ export async function handleA2ARoutes(
     (req as IncomingMessage & { a2aPrincipal?: string; a2aVersion?: string }).a2aVersion = negotiatedA2AVersion(version);
   }
 
+  // Agent Card discovery is intentionally public. Every operation that can
+  // create/read/mutate tasks is authenticated below.
+  const isCardDiscovery =
+    (path === '/.well-known/agent-card.json' || path === '/.well-known/agent.json') &&
+    req.method === 'GET';
+
+  if (!isCardDiscovery) {
+    const auth = authenticateA2A(req.headers);
+    if (!auth.ok) {
+      sendAuthError(res, process.env.NODE_ENV === 'production' && auth.reason?.includes('not configured') ? 503 : 401, auth.reason);
+      return true;
+    }
+    if (!checkA2ARateLimit(auth.principal || 'anonymous')) {
+      res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '60', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ error: 'A2A rate limit exceeded' }));
+      return true;
+    }
+
+    const version = req.headers['a2a-version'];
+    if (!supportedA2AVersion(version)) {
+      sendJson(res, 400, {
+        error: 'A2A protocol version not supported',
+        supportedVersions: ['1.0', '0.3'],
+      });
+      return true;
+    }
+    (req as IncomingMessage & { a2aPrincipal?: string; a2aVersion?: string }).a2aPrincipal = auth.principal;
+    (req as IncomingMessage & { a2aPrincipal?: string; a2aVersion?: string }).a2aVersion = negotiatedA2AVersion(version);
+  }
+
   // Keep the RPC-facing card in step with the discovery endpoint — both build
   // from the same config + live tool list.
   setAgentCardProvider(() => buildAgentCard(config?.agentCard || {}, tools || []));
@@ -148,6 +178,7 @@ export async function handleA2ARoutes(
       contextId,
       limit: Number.isFinite(limit) ? limit : undefined,
       includeHistory: url.searchParams.get('includeHistory') === 'true',
+      ownerId: principal,
     });
 
     sendJson(res, 200, { tasks, total: tasks.length, retained: manager.ownedTaskCount(ownerId) });

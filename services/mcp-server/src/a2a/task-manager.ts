@@ -368,6 +368,9 @@ export class A2ATaskManager {
   ): CreateTaskResult {
     const ownerId = opts?.ownerId;
     const existing = message.taskId ? this.tasks.get(message.taskId) : undefined;
+    if (existing && opts?.ownerId && this.owners.get(existing.id) !== opts.ownerId) {
+      return { error: 'terminal-task' };
+    }
     if (existing) {
       // The single ownership check. This used to sit behind an earlier
       // `owners.get(id) !== ownerId` branch that answered 'terminal-task', which
@@ -580,7 +583,9 @@ export class A2ATaskManager {
   cancelTask(id: string): { task?: Task; error?: 'not-found' | 'not-cancelable' } {
     const task = this.tasks.get(id);
     if (!task) return { error: 'not-found' };
+    if (ownerId && this.owners.get(id) !== ownerId) return { error: 'not-found' };
     if (isTerminal(task.status.state)) return { error: 'not-cancelable' };
+    this.controllers.get(id)?.abort();
     task.status = {
       state: 'canceled',
       message: textMessage('agent', 'Task canceled by client request', { taskId: id }),
