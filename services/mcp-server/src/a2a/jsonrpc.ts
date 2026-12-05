@@ -282,7 +282,10 @@ export async function handleRpc(
           'Task is in a terminal state and cannot accept further messages; start a new task with the same contextId',
         );
       }
-      registerInlinePushConfig(task.id, req.params);
+      const push = await registerInlinePushConfig(task.id, req.params);
+      if (!push.ok) {
+        return rpcError(id, A2A_ERR.WEBHOOK_NOT_ALLOWED, `Push notification URL rejected: ${push.error}`);
+      }
       const finalTask = await dispatchTask(task.id, headers);
       return rpcResult(id, wireTaskResult(finalTask, context.version, { wrap: true }));
     }
@@ -550,7 +553,11 @@ export async function handleRpcStream(
         );
         return;
       }
-      registerInlinePushConfig(task.id, req.params);
+      const push = await registerInlinePushConfig(task.id, req.params);
+      if (!push.ok) {
+        sink.send(rpcError(id, A2A_ERR.WEBHOOK_NOT_ALLOWED, `Push notification URL rejected: ${push.error}`));
+        return;
+      }
 
       // First event is the Task itself (spec), then one status-update per real
       // state change. Previously the second event re-sent the *same* `submitted`
