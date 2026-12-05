@@ -1,5 +1,7 @@
 import { ValidationError, ProviderUnavailableError } from '@dmr-x/core';
 import type { Router } from '@dmr-x/router';
+import type { Message as TokenizerMessage } from '@dmr-x/tokenizers';
+import { tokenizerRegistry } from '@dmr-x/tokenizers';
 import { generateRequestId, logger } from '@dmr-x/utils';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -65,6 +67,16 @@ const GeminiGenerateContentRequestSchema = z.object({
   })).optional(),
   stream: z.boolean().optional().default(false),
 });
+
+/**
+ * `:countTokens` accepts the same generation-style request shape as
+ * `:generateContent` (flat), or that whole request nested under
+ * `generateContentRequest` — both forms are sent by real Gemini clients.
+ */
+const GeminiCountTokensRequestSchema = z.union([
+  z.object({ generateContentRequest: GeminiGenerateContentRequestSchema }),
+  GeminiGenerateContentRequestSchema,
+]);
 
 /**
  * Shared handler for both the DMR-X path (`/v1/gemini/generateContent`) and
@@ -235,6 +247,54 @@ async function handleGenerateContent(
     return convertUnifiedResponseToGemini(response);
 }
 
+/**
+ * Native `POST /v1beta/models/<model>:countTokens`.
+ *
+ * Served entirely from the local tokenizer registry: no routing plan is made
+ * and no adapter is touched, so tokenizing a prompt costs nothing and never
+ * consumes quota. The number is a LOCAL ESTIMATE — DMR-X does not reproduce
+ * Google's server-side tokenizer — so the response says which tokenizer family
+ * produced it and flags `estimated: true` whenever that family is the
+ * heuristic fallback (which is what every `gemini*` model maps to).
+ */
+async function handleCountTokens(
+  request: any,
+  opts: { model: string },
+): Promise<unknown> {
+  const parsed = GeminiCountTokensRequestSchema.safeParse(request.body);
+  if (!parsed.success) {
+    throw new ValidationError('Invalid Gemini countTokens request', {
+      errors: parsed.error.errors,
+    });
+  }
+
+  const generationRequest =
+    'generateContentRequest' in parsed.data
+      ? parsed.data.generateContentRequest
+      : parsed.data;
+
+  const requestId = generateRequestId();
+  const converted = convertGeminiRequestToUnified(generationRequest, {
+    requestId,
+    apiFormat: 'gemini',
+  });
+
+  const tokenizer = tokenizerRegistry.get(opts.model);
+  const messages = (converted.messages ?? []) as unknown as TokenizerMessage[];
+  const totalTokens = tokenizer.countMessageTokens(messages);
+
+  logger.debug(
+    { requestId, model: opts.model, totalTokens, tokenizer: tokenizer.family },
+    'Gemini countTokens estimated locally',
+  );
+
+  return {
+    totalTokens,
+    tokenizerUsed: tokenizer.family,
+    estimated: tokenizer.family === 'heuristic',
+  };
+}
+
 export async function geminiRoutes(server: FastifyInstance): Promise<void> {
   // Encapsulated error handler: non-streaming failures on the DMR-X
   // `/gemini/generateContent` path are serialized in the Gemini wire format
@@ -300,6 +360,10 @@ export async function geminiNativeRoutes(server: FastifyInstance): Promise<void>
     const model = decodeURIComponent(segment.slice(0, sep));
     const action = segment.slice(sep + 1);
 
+    if (action === 'countTokens') {
+      return handleCountTokens(request, { model });
+    }
+
     if (action !== 'generateContent' && action !== 'streamGenerateContent') {
       // Gemini wire shape (`{ error: { code, message, status } }`), not the
       // gateway-wide shape — real SDKs read error.code / error.status.
@@ -307,7 +371,7 @@ export async function geminiNativeRoutes(server: FastifyInstance): Promise<void>
       return {
         error: {
           code: 404,
-          message: `Unsupported Gemini action "${action}". Supported: generateContent, streamGenerateContent.`,
+          message: `Unsupported Gemini action "${action}". Supported: generateContent, streamGenerateContent, countTokens.`,
           status: 'NOT_FOUND',
         },
       };
