@@ -272,12 +272,33 @@ export function createTaskExecutor(opts: GatewayCallOptions = {}): TaskExecutor 
         return failure(`agent call failed: ${chat.status} ${JSON.stringify(chat.body)}`, instanceId);
       }
 
+      // HTTP success only confirms transport. Explicit operation states must
+      // be completed; status-absent responses retain legacy compatibility.
+      const status = chat.body?.status;
+      let operationError = status !== undefined && (typeof status !== 'string' || status !== 'completed')
+        ? `agent operation did not complete: ${typeof status === 'string' ? status : JSON.stringify(status)}`
+        : undefined;
+      // Only the legacy top-level result operation envelope is supported here.
+      // Historical tool results and artifact metadata can contain recovered errors.
+      const resultEnvelope = chat.body?.result;
+      const resultError = resultEnvelope !== null && typeof resultEnvelope === 'object' && !Array.isArray(resultEnvelope)
+        ? resultEnvelope.error
+        : undefined;
+      const responseError = chat.body?.error ?? resultError;
+      if (responseError != null) {
+        // HTTP-decoded JSON cannot contain cycles or functions. Serialize any
+        // non-string diagnostic, rather than coercing objects with a toString key.
+        const message = responseError.message ?? responseError;
+        const detail = typeof message === 'string' ? message : JSON.stringify(message);
+        operationError = `${operationError ?? 'agent operation failed'}: ${detail}`;
+      }
       const usage = chat.body?.usage ?? {};
       // Prefer the run totals the chat route reports. `usage` is the final
       // step only, so billing a multi-step run from it undercounts everything
-      // before the last turn.
+      // before the last turn. Keep partial text and measured spend on failures.
       return {
-        ok: true,
+        ok: operationError === undefined,
+        ...(operationError === undefined ? {} : { error: operationError }),
         agentName: chat.body?.agentName ?? instanceId,
         summary: extractText(chat.body),
         artifacts: [],
