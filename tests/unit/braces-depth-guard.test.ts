@@ -12,18 +12,34 @@ const fixtures = createRequire(import.meta.url)('../fixtures/braces-3.0.3-compat
 // so the test exercises the actual guarded package through the real
 // dependency graph on any Bun version.
 const bunDir = path.resolve(import.meta.dirname, '../../node_modules/.bun');
+const repoRoot = path.resolve(import.meta.dirname, '../..');
+function isGuardedBraces(candidate: string): boolean {
+  try {
+    return (JSON.parse(readFileSync(path.join(candidate, 'package.json'), 'utf8')) as { name?: string }).name === '@dmr-x/braces-safe';
+  } catch {
+    return false;
+  }
+}
 function resolveGuardedBraces(): string {
-  const candidates = readdirSync(bunDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name.startsWith('braces@'))
-    .map((entry) => path.join(bunDir, entry.name, 'node_modules', 'braces'))
-    .filter((candidate) => existsSync(path.join(candidate, 'package.json')));
-  const guarded = candidates.find((candidate) => {
-    try {
-      return (JSON.parse(readFileSync(path.join(candidate, 'package.json'), 'utf8')) as { name?: string }).name === '@dmr-x/braces-safe';
-    } catch {
-      return false;
-    }
-  });
+  // Store entries are keyed differently across Bun versions/installs:
+  // `braces@file+.../node_modules/braces` locally (Bun 1.4.5),
+  // `@dmr-x+braces-safe@file+.../node_modules/@dmr-x/braces-safe` on CI
+  // (Bun 1.4.3). Scan every store entry for either location.
+  const storeCandidates: string[] = [];
+  for (const entry of readdirSync(bunDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const base = path.join(bunDir, entry.name, 'node_modules');
+    storeCandidates.push(path.join(base, 'braces'), path.join(base, '@dmr-x', 'braces-safe'));
+  }
+  const candidates = [
+    ...storeCandidates,
+    path.join(repoRoot, 'node_modules', 'braces'),
+    path.join(repoRoot, 'node_modules', '@dmr-x', 'braces-safe'),
+    // Last resort: the override target itself (same source), if an install
+    // layout exposes neither store nor hoisted location.
+    path.join(repoRoot, 'vendored', 'braces-safe'),
+  ].filter((candidate) => existsSync(path.join(candidate, 'package.json')));
+  const guarded = candidates.find(isGuardedBraces);
   if (!guarded) throw new Error(`@dmr-x/braces-safe override not found in Bun store at ${bunDir}`);
   return guarded;
 }
