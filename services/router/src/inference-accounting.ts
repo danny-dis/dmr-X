@@ -237,16 +237,20 @@ export function wrapAccountedExecutor(
         return executor.execute(providerId, modelId, request);
       }
 
-      const lease = await beginOrThrow(liveBoundary, {
+      request.signal?.throwIfAborted();
+      const prepared = executor.prepare?.(providerId, modelId, request) ?? request;
+      request.signal?.throwIfAborted();
+      const lease = await awaitUndispatchedAdmission(beginOrThrow(liveBoundary, {
         tenantId: options.getTenantId ? options.getTenantId(request) : tenantIdOf(request),
         providerId,
         modelId,
-        request,
-      });
+        request: prepared,
+      }), request.signal);
 
       let response: UnifiedResponse;
       try {
-        response = await executor.execute(providerId, modelId, request);
+        request.signal?.throwIfAborted();
+        response = await executor.execute(providerId, modelId, prepared);
       } catch (dispatchError) {
         // The dispatch itself failed, so the reservation is given back. A
         // failed release must NOT mask the provider error — that error is what
@@ -271,6 +275,37 @@ export function wrapAccountedExecutor(
 
   if (active) accountedExecutors.add(wrapper);
   return wrapper;
+}
+
+/** Admission is not dispatched work: cancel promptly, release a late lease. */
+function awaitUndispatchedAdmission(
+  pending: Promise<InferenceAttemptLease>,
+  signal: AbortSignal | undefined,
+): Promise<InferenceAttemptLease> {
+  if (!signal) return pending;
+  return new Promise((resolve, reject) => {
+    let abandoned = false;
+    const onAbort = (): void => {
+      abandoned = true;
+      signal.removeEventListener('abort', onAbort);
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    pending.then(lease => {
+      signal.removeEventListener('abort', onAbort);
+      if (abandoned) {
+        // No transport started. The admission owner may finish after its caller
+        // has left; it still owns returning the newly acquired reservation.
+        void lease.release().catch(err => logger.warn({ err }, 'late undispatched inference lease release failed'));
+      } else {
+        resolve(lease);
+      }
+    }, error => {
+      signal.removeEventListener('abort', onAbort);
+      reject(error);
+    });
+    if (signal.aborted) onAbort();
+  });
 }
 
 async function beginOrThrow(

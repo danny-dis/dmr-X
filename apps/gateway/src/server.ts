@@ -21,6 +21,7 @@ import { agentScheduler, agentSessionStore } from '@dmr-x/agent-runtime';
 import { quotaService, getRateLimitService } from '@dmr-x/quota';
 import { policyService } from '@dmr-x/policy';
 import { createGatewayAdapterExecutor } from './lib/adapter-executor.js';
+import { createModelOutputLimitResolver } from './lib/model-output-limit.js';
 import Fastify from 'fastify';
 
 import { initializeAdapters } from './adapter-init.js';
@@ -373,7 +374,10 @@ export async function createServer() {
   server.decorate('publishDashboardStatsUpdate', publishDashboardStatsUpdate);
   server.decorate('publishDashboardStatsThrottled', publishDashboardStatsThrottled);
 
-  router.setAdapterExecutor(createGatewayAdapterExecutor((providerId) => (server as any).getAdapter(providerId)));
+  router.setAdapterExecutor(createGatewayAdapterExecutor(
+    (providerId) => (server as any).getAdapter(providerId),
+    createModelOutputLimitResolver(db),
+  ));
 
   // Load candidates from registry
   try {

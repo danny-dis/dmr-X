@@ -76,6 +76,13 @@ export function resetProviderErrorCache(providerId: string): void {
 }
 
 export interface AdapterExecutor {
+  /**
+   * Optional synchronous, side-effect-free per-attempt normalization BEFORE
+   * accounting admission. Preserve caller ownership, metadata and signal;
+   * execute must never increase the prepared output bound. Legacy executors
+   * without this seam retain their existing request identity and behavior.
+   */
+  prepare?(providerId: string, modelId: string, request: UnifiedRequest): UnifiedRequest;
   execute(
     providerId: string,
     modelId: string,
