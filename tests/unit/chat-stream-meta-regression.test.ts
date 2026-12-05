@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+﻿import Fastify from 'fastify';
 import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 
 import { chatRoutes } from '../../apps/gateway/src/routes/chat.routes.js';

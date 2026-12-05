@@ -1,4 +1,4 @@
-import { ValidationError, ProviderUnavailableError } from '@dmr-x/core';
+﻿import { ValidationError, ProviderUnavailableError } from '@dmr-x/core';
 import type { Router } from '@dmr-x/router';
 import { generateRequestId, logger } from '@dmr-x/utils';
 import type { FastifyInstance, RouteHandlerMethod } from 'fastify';
@@ -110,7 +110,7 @@ export const AnthropicMessagesRequestSchema = z.object({
   metadata: z.object({ user_id: z.string().optional() }).optional(),
 });
 
-/** Anthropic-native tool def → OpenAI-format tool def (godmode wrap expects OpenAI shape). */
+/** Anthropic-native tool def â†’ OpenAI-format tool def (godmode wrap expects OpenAI shape). */
 function anthropicToolsToOpenAi(tools: Array<{ name: string; description?: string; input_schema: Record<string, unknown> }>): any[] {
   return tools.map(t => ({
     type: 'function',
@@ -122,7 +122,7 @@ function anthropicToolsToOpenAi(tools: Array<{ name: string; description?: strin
   }));
 }
 
-/** Anthropic tool_choice → OpenAI tool_choice. */
+/** Anthropic tool_choice â†’ OpenAI tool_choice. */
 function anthropicToolChoiceToOpenAi(toolChoice: { type: string; name?: string }): any {
   switch (toolChoice.type) {
     case 'any':
@@ -193,9 +193,9 @@ export async function anthropicRoutes(server: FastifyInstance, options: import('
       costFilter: (request.headers['x-cost-filter'] as 'free' | 'all') || undefined,
     });
 
-    // ── auto-free → pick active model, then G0DM0D3 wrap ───────────────────
+    // â”€â”€ auto-free â†’ pick active model, then G0DM0D3 wrap â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Loop-breaker: X-DMRX-Godmode-Proxy means this is a relay from godmode
-    // back into the gateway — fall through to normal routing (sticky concrete
+    // back into the gateway â€” fall through to normal routing (sticky concrete
     // model already chosen on the outbound wrap).
     const isGodmodeProxyRelay = request.headers['x-dmrx-godmode-proxy'] === '1';
     if ((godmodeOnly || body.model === 'auto-free') && !isGodmodeProxyRelay) {
@@ -262,7 +262,7 @@ export async function anthropicRoutes(server: FastifyInstance, options: import('
           if (godmodeOnly || isGodmodeStrict()) {
             throw new ProviderUnavailableError([]);
           }
-          // Non-strict: fall through — resolve to top concrete for normal routing
+          // Non-strict: fall through â€” resolve to top concrete for normal routing
           const wrapOrder = result.wrapOrder ?? buildGodmodeWrapOrder(candidates, costFilter);
           if (wrapOrder[0]) body.model = wrapOrder[0];
         } else {
@@ -469,7 +469,7 @@ export async function anthropicRoutes(server: FastifyInstance, options: import('
 
         const adapter = (server as any).getAdapter(plan.primary.providerId);
         if (adapter) {
-          // CRIT-5: AbortController wired to client disconnect — see
+          // CRIT-5: AbortController wired to client disconnect â€” see
           // chat.routes.ts for the full rationale. The Anthropic adapter
           // forwards this signal to both the fetch and the body reader.
           const controller = new AbortController();

@@ -1,4 +1,4 @@
-import { ValidationError, ProviderUnavailableError, type UnifiedRequest } from '@dmr-x/core';
+﻿import { ValidationError, ProviderUnavailableError, type UnifiedRequest } from '@dmr-x/core';
 import type { RateLimitService, QuotaService } from '@dmr-x/quota';
 import { getMetaModel, assertValidOutput, validateOutputContract, type Router } from '@dmr-x/router';
 import { generateRequestId, logger } from '@dmr-x/utils';
@@ -129,7 +129,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
     const qualityTarget = parseQualityTarget(request.headers['x-quality-target'] as string);
     const providerPreferences = parseProviderPreferencesHeader(request.headers['x-provider-preferences'] as string | undefined);
 
-    // ── auto-free → pick active model, then G0DM0D3 wrap ───────────────────
+    // â”€â”€ auto-free â†’ pick active model, then G0DM0D3 wrap â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Gateway ranks candidates first; the top concrete model gets the godmode
     // package. Relay calls carry X-DMRX-Godmode-Proxy and fall through here
     // to normal routing with that sticky model (no re-wrap / no recursion).
@@ -242,7 +242,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
                     // Manual iterator (not for-await) so a hung upstream
                     // next() can be abandoned on the TTFT bound. The done
                     // edge is never dereferenced and nullish frames are
-                    // skipped, never thrown — genuine errors still throw and
+                    // skipped, never thrown â€” genuine errors still throw and
                     // take the per-attempt catch path below.
                     const iterable = godmode.chatStreamFull({
                       ...requestOptions,
@@ -256,7 +256,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
                     }, { signal: attemptController.signal, timeoutMs: Math.max(1, wrapDeadline - Date.now()) });
                     const it = (iterable as AsyncIterable<unknown>)[Symbol.asyncIterator]();
                     // TTFT is measured from attempt start to the first
-                    // SEMANTIC chunk — empty keepalive-style deltas from the
+                    // SEMANTIC chunk â€” empty keepalive-style deltas from the
                     // upstream do not re-arm it. `AUTOFREE_TTFT_MS <= 0`
                     // disables the per-model bound (total watchdog remains).
                     const attemptStart = Date.now();
@@ -272,7 +272,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
                         const remaining = AUTOFREE_TTFT_MS - (Date.now() - attemptStart);
                         if (remaining <= 0) {
                           // Abort the stalled attempt: best-effort iterator
-                          // release (never awaited — the upstream may never
+                          // release (never awaited â€” the upstream may never
                           // settle) and fall through to the per-attempt
                           // catch, which tries the next candidate.
                           abortAttempt();
@@ -343,7 +343,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
                     if (activeAttemptController === attemptController) activeAttemptController = undefined;
                     if (sent) {
                       // Output already began on this model: never retry or
-                      // mix in another model's chunks — close terminally.
+                      // mix in another model's chunks â€” close terminally.
                       logger.warn({ requestId, wrapModel, err: e }, 'auto-free godmode stream failed after output started; closing without retry');
                       if (!reply.raw.writableEnded) {
                         reply.raw.write(`data: ${JSON.stringify({ error: { message: `auto-free stream failed on ${wrapModel}: ${(e as Error).message}` } })}\n\n`);
@@ -408,7 +408,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
             // the router walks its full free-candidate fallback chain.
             logger.info(
               { requestId, wrapOrder },
-              'auto-free fallback → router free-candidate chain (no godmode)',
+              'auto-free fallback â†’ router free-candidate chain (no godmode)',
             );
           } else {
             const result = await (godmodeOnly ? guard.wrapViaGodmode : wrapAutoFreeViaGodmode)({
@@ -464,7 +464,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
             // models were available.
             logger.info(
               { requestId, wrapOrder: result.wrapOrder },
-              'auto-free fallback → router free-candidate chain (no godmode)',
+              'auto-free fallback â†’ router free-candidate chain (no godmode)',
             );
           }
         }
@@ -544,14 +544,14 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
         ...((body as any).metadata && typeof (body as any).metadata === 'object' ? (body as any).metadata : {}),
         requestId,
         tenant: (request as any).tenant,
-        // Set ONLY when the caller explicitly sent decompose:false — any other
+        // Set ONLY when the caller explicitly sent decompose:false â€” any other
         // body (absent / true) must leave the flag unset so Router.route's
         // default decompose decision is unchanged.
         ...(body.decompose === false ? { skipDecomposition: true } : {}),
         freeTierStrategy: (request.headers['x-free-tier-strategy'] as string) || undefined,
         costFilter: (request.headers['x-cost-filter'] as 'free' | 'all') || body.costFilter,
         // X-Provider-Preferences (see ../utils/provider-preferences.ts) wins
-        // over any body.metadata.providerPreferences above — it's validated
+        // over any body.metadata.providerPreferences above â€” it's validated
         // input, the body spread above is not.
         ...(providerPreferences ? { providerPreferences } : {}),
       },
@@ -694,7 +694,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
 
       // Augment the planned chain only for unconstrained all-cost meta-models.
       // Global candidates may include paid or excluded providers.
-      // Never augment when free_only is active — paid candidates must not enter
+      // Never augment when free_only is active â€” paid candidates must not enter
       // the streaming fallback chain. The strategy MUST be resolved through the
       // router (request override, else the configured default): reading only
       // request metadata misses a deployment-wide `freeTierStrategy: 'free_only'`
@@ -883,7 +883,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
             let data: string | null = null;
             // Every streamed frame carries the ACTUAL serving candidate
             // (model + provider). After a fallback this is the fallback
-            // model — never the failed primary. Additive keys only: `model`
+            // model â€” never the failed primary. Additive keys only: `model`
             // is the standard OpenAI chunk field (previously omitted here),
             // `dmrx_provider` follows the `dmrx_fallback` namespacing.
             if (chunk.type === 'token') {
@@ -948,7 +948,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
             }
             // Finite DONE: `done` is terminal. A misbehaving iterator that
             // yields multiple done frames must not emit duplicate terminal
-            // frames — the first one ends this candidate's stream.
+            // frames â€” the first one ends this candidate's stream.
             if (chunk.type === 'done') break;
           }
           if (controller.signal.aborted) {
@@ -974,7 +974,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
             }
             // Accounted streams already settled the canonical usage/cost at EOF:
             // `recordUsage(..., 0)` here would be a second debit for the same
-            // tokens. Reliability (rls) bookkeeping is NOT money — always kept.
+            // tokens. Reliability (rls) bookkeeping is NOT money â€” always kept.
             if (qs && tenantId && !accountedStream.accounted) {
               await qs.recordUsage(tenantId, candidate.providerId, streamPromptTokens + streamCompletionTokens, 0);
             }
@@ -1009,7 +1009,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
           // Inference-lease accounting failure: the upstream already ran (and
           // may already have answered), so failing over would spend a SECOND
           // generation on top of one that consumed capacity. The accounting
-          // system broke — not the provider — so stop the candidate walk here.
+          // system broke â€” not the provider â€” so stop the candidate walk here.
           if (isInferenceSettlementError(streamError)) {
             lastStreamError = streamError;
             logger.error(
@@ -1076,7 +1076,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
           (request as any).metrics = (request as any).metrics || {};
           (request as any).metrics.errorCode = (streamError as { code?: string })?.code ?? 'stream_error';
           // Surface the actual upstream error to the client instead of a
-          // generic "Stream failed" — operators debugging provider issues
+          // generic "Stream failed" â€” operators debugging provider issues
           // need the real message (e.g. "rate_limit_exceeded", "context_length_exceeded").
           const streamErrorMsg = streamError instanceof Error ? streamError.message : 'Unknown streaming error';
           if (!reply.raw.write(`data: ${JSON.stringify({
@@ -1100,7 +1100,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
         }
       }
 
-      // No candidate had a usable adapter, and nothing was streamed → emit a routing error.
+      // No candidate had a usable adapter, and nothing was streamed â†’ emit a routing error.
       if (!succeeded && !streamedAnyOutput && !clientAborted) {
         const msg = lastStreamError instanceof Error ? lastStreamError.message : 'No adapter available for provider';
         logger.error({ requestId, err: lastStreamError, primary: usedProviderId }, 'Streaming request exhausted all candidates');
@@ -1126,9 +1126,9 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
     // `content` is nullable in the OpenAI schema but it is never absent, and
     // callers rely on that: `choices[0].message.content.trim()` is ordinary
     // client code. A reasoning model that spends its whole max_tokens budget
-    // on thinking returns a message with no content key at all — observed on
+    // on thinking returns a message with no content key at all â€” observed on
     // gemini-3.5-flash, which came back as bare `{role:'assistant'}` with
-    // finish_reason "length" — so the key is materialised here. Null is the
+    // finish_reason "length" â€” so the key is materialised here. Null is the
     // spec's answer for a tool-call-only turn; an empty string is the honest
     // answer for a turn that was truncated before it produced any text.
     const withContentKey = (message: any) => {
@@ -1153,7 +1153,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
           },
         ],
         usage: res?.usage,
-        // Additive, namespaced field — OpenAI SDKs ignore unknown keys, so
+        // Additive, namespaced field â€” OpenAI SDKs ignore unknown keys, so
         // this is safe for existing clients while giving anyone who looks a
         // machine-readable record that the router switched models mid-request.
         ...(res?.fallback ? { dmrx_fallback: res.fallback } : {}),

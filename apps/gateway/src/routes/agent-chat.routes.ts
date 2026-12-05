@@ -1,4 +1,4 @@
-import type { Router } from '@dmr-x/router';
+﻿import type { Router } from '@dmr-x/router';
 import { resolveMetaModel } from '@dmr-x/router';
 import { agentRegistryService, AgentChatRequestSchema } from '@dmr-x/agent-registry';
 import { agentRuntimeService, agentSessionStore } from '@dmr-x/agent-runtime';
@@ -86,7 +86,7 @@ function resolveAgentToolsOrReject(
         missing: catalog.missing,
         requiredMissing: catalog.requiredMissing,
       },
-      'agent requested required tools that are not registered — failing closed',
+      'agent requested required tools that are not registered â€” failing closed',
     );
     return {
       ok: false,
@@ -103,7 +103,7 @@ function resolveAgentToolsOrReject(
         resolved: catalog.resolved.length,
         missing: catalog.missing,
       },
-      'agent requested optional tools that are not registered — continuing with the resolvable subset',
+      'agent requested optional tools that are not registered â€” continuing with the resolvable subset',
     );
   }
   return { ok: true, defs: catalog.defs.length > 0 ? catalog.defs : undefined, agentTools: catalog.resolved, missing: catalog.missing };
@@ -354,8 +354,8 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
       })));
 
       // Settle ACTUAL measured prompt/completion usage against the preflight
-      // hold (reconciled once — never estimate + actual double count), then
-      // persist the same split in the execution record — never (total, 0).
+      // hold (reconciled once â€” never estimate + actual double count), then
+      // persist the same split in the execution record â€” never (total, 0).
       const settled = await settleAgentRun({
         tenantId: tenant.id,
         model,
@@ -526,7 +526,7 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
     // tools.routes.ts resolveSandboxDir) so all turns of a session share one
     // workspace directory. Without this lock, two overlapping requests for
     // the same conversation could interleave reads/writes to that shared
-    // directory. Requests for DIFFERENT conversations are unaffected — each
+    // directory. Requests for DIFFERENT conversations are unaffected â€” each
     // conversationId gets its own lock key and its own workspace directory.
     const locks = agentSessionStore.locks;
     while (locks.has(conversationId)) {
@@ -831,7 +831,7 @@ export async function agentChatRoutes(server: FastifyInstance): Promise<void> {
    * Forget a durable session. Also reclaims the conversation's on-disk coding
    * sandbox (apps/gateway/src/routes/tools.routes.ts keys the workspace on
    * conversationId), since deletion is the one point where we know for
-   * certain the workspace will never be read again — unlike a plain
+   * certain the workspace will never be read again â€” unlike a plain
    * cancel/timeout, which may still be resumed later.
    *
    * SECURITY (session boundary): agentSessionStore.delete() is keyed on
