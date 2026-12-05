@@ -7,6 +7,9 @@
 | dmrx-three-pillars-wave2 | Implement production gateway/free reliability, runtime execution/sharing, MCP/A2A security/protocols | Jack/Astra + Sol implementation, Luna review | ðŸ”„ In Progress | Ownership/seams: docs/plans/2026-09-28-three-pillars-execution.md; daily listeners unchanged until staging approval |
 | dmrx-production-2026-09-28 | Production audit, company gateway onboarding, runtime, MCP/A2A, free-tier verification and minimal fixes | Jack/Astra (Sol workers, Luna review) | âœ… Audit/first fixes complete; release HOLD | 1737 unit tests passed; 18 isolated HTTP checks passed; free live 16/18. Daily listener unchanged. Gate: reports/production-2026-09-28-gate.md |
 
+| dmrx-three-pillars-wave2 | Implement production gateway/free reliability, runtime execution/sharing, MCP/A2A security/protocols | Jack/Astra + Sol implementation, Luna review | 🔄 In Progress | Ownership/seams: docs/plans/2026-09-28-three-pillars-execution.md; daily listeners unchanged until staging approval |
+| dmrx-production-2026-09-28 | Production audit, company gateway onboarding, runtime, MCP/A2A, free-tier verification and minimal fixes | Jack/Astra (Sol workers, Luna review) | ✅ Audit/first fixes complete; release HOLD | 1737 unit tests passed; 18 isolated HTTP checks passed; free live 16/18. Daily listener unchanged. Gate: reports/production-2026-09-28-gate.md |
+
 ---
 
 | dmrx-six-client-proxy-2026-10-07 | Implement Responses, Gemini/Cloud Code compatibility, six-client setup/restore and real-client verification | Jack + free OpenCode workers | ðŸ”„ In Progress | Isolated worktrees; no push or public exposure; protocol tests are not client E2E proof |
