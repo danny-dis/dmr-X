@@ -23,12 +23,23 @@ describeE2E('Agent Integration (Codex & Antigravity)', () => {
   describe('Codex Integration (OpenAI-compatible)', () => {
     it('should accept Codex-format chat completions', async (context) => {
       if (!hasProviders) context.skip('No available routing candidates; catalog discovery is not inference readiness');
-      // Codex uses standard OpenAI /v1/chat/completions endpoint
-      const response = await client.request('/v1/chat/completions', {
-        model: 'auto-coding',
-        messages: [{ role: 'user', content: 'Say "Codex integration verified"' }],
-        max_tokens: 50,
-      });
+      // Codex uses standard OpenAI /v1/chat/completions endpoint.
+      // 502/503 means every candidate in the auto-coding chain failed right
+      // now (keyless providers down/rate-limited) — an unavailable-provider
+      // skip, not a gateway-shape regression.
+      let response;
+      try {
+        response = await client.request('/v1/chat/completions', {
+          model: 'auto-coding',
+          messages: [{ role: 'user', content: 'Say "Codex integration verified"' }],
+          max_tokens: 50,
+        });
+      } catch (err) {
+        if (err instanceof Error && /HTTP (502|503)/.test(err.message)) {
+          context.skip(`auto-coding chain unavailable this run: ${err.message}`);
+        }
+        throw err;
+      }
       expect(response.choices).toBeDefined();
       expect(response.choices.length).toBeGreaterThan(0);
       expect(response.choices[0].message.content).toBeDefined();
@@ -45,6 +56,9 @@ describeE2E('Agent Integration (Codex & Antigravity)', () => {
           stream: true,
         }),
       });
+      if (response.status === 502 || response.status === 503) {
+        context.skip(`auto-coding chain unavailable this run: HTTP ${response.status}`);
+      }
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('text/event-stream');
     });
@@ -63,12 +77,21 @@ describeE2E('Agent Integration (Codex & Antigravity)', () => {
   describe('OpenCode Integration (OpenAI-compatible)', () => {
     it('should accept OpenCode-format chat completions', async (context) => {
       if (!hasProviders) context.skip('No available routing candidates; catalog discovery is not inference readiness');
-      // OpenCode uses the standard OpenAI /v1/chat/completions endpoint
-      const response = await client.request('/v1/chat/completions', {
-        model: 'auto-coding',
-        messages: [{ role: 'user', content: 'Say "OpenCode integration verified"' }],
-        max_tokens: 50,
-      });
+      // OpenCode uses the standard OpenAI /v1/chat/completions endpoint.
+      // 502/503 = auto-coding chain currently unavailable (see Codex test).
+      let response;
+      try {
+        response = await client.request('/v1/chat/completions', {
+          model: 'auto-coding',
+          messages: [{ role: 'user', content: 'Say "OpenCode integration verified"' }],
+          max_tokens: 50,
+        });
+      } catch (err) {
+        if (err instanceof Error && /HTTP (502|503)/.test(err.message)) {
+          context.skip(`auto-coding chain unavailable this run: ${err.message}`);
+        }
+        throw err;
+      }
       expect(response.choices).toBeDefined();
       expect(response.choices.length).toBeGreaterThan(0);
       expect(response.choices[0].message.content).toBeDefined();
@@ -85,6 +108,9 @@ describeE2E('Agent Integration (Codex & Antigravity)', () => {
           stream: true,
         }),
       });
+      if (response.status === 502 || response.status === 503) {
+        context.skip(`auto-coding chain unavailable this run: HTTP ${response.status}`);
+      }
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('text/event-stream');
     });

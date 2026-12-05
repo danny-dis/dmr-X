@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import { resolve } from 'node:path';
 import { readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 
@@ -129,8 +130,10 @@ export default defineConfig({
           env: {
             NODE_ENV: 'test',
             // Owned scratch roots for cold-start and hedge-admission fixtures.
-            DMRX_COLD_START_TEST_SCRATCH: 'C:/Users/pc/AppData/Local/Temp/opencode',
-            TMPDIR: 'C:/Users/pc/AppData/Local/Temp/opencode',
+            // Must be the platform temp dir: a machine-specific absolute path
+            // here breaks every mkdtemp-based fixture on other OSes/CI.
+            DMRX_COLD_START_TEST_SCRATCH: tmpdir(),
+            TMPDIR: tmpdir(),
           },
           globals: true,
           environment: 'node',
