@@ -9,10 +9,15 @@ const { jobStore } = await import('../../services/agent-runtime/src/job.store.ts
 const receptionist = await import('../../services/agent-runtime/src/receptionist.ts');
 const { readBoard } = await import('../../services/agent-runtime/src/job-board.ts');
 const { runJobPass, subscribeToJobEvents } = await import('../../services/agent-runtime/src/job-orchestrator.ts');
-mock.module('@dmr-x/agent-runtime',()=>({jobStore,readBoard,...receptionist,subscribeToJobEvents}));
+const agentTeams = await import('../../services/agent-runtime/src/agent-teams.ts');
+// job.routes registers agent-team.routes, which imports agentTeamService /
+// AgentTeamValidationError from '@dmr-x/agent-runtime'; the mock must carry
+// them or ESM linking fails against the mocked module shape.
+mock.module('@dmr-x/agent-runtime',()=>({jobStore,readBoard,...receptionist,...agentTeams,subscribeToJobEvents}));
 mock.module(new URL('../../apps/gateway/src/lib/job-runner.ts',import.meta.url).href,()=>({planJob: async()=>({ok:false,error:'not called'})}));
-mock.module(new URL('../../apps/gateway/src/lib/job-queue.ts',import.meta.url).href,()=>({jobQueue:{stats:()=>({active:0,queued:0}),dequeue(){},enqueue:()=>({accepted:true,position:0})}}));
-mock.module(new URL('../../apps/gateway/src/middleware/agent-rbac.middleware.ts',import.meta.url).href,()=>({agentPermissions:{create:()=>async()=>{},read:()=>async()=>{},update:()=>async()=>{}}}));
+class JobQueueRefusalError extends Error {}
+mock.module(new URL('../../apps/gateway/src/lib/job-queue.ts',import.meta.url).href,()=>({jobQueue:{stats:()=>({active:0,queued:0}),dequeue(){},enqueue:()=>({accepted:true,position:0})},JobQueueRefusalError}));
+mock.module(new URL('../../apps/gateway/src/middleware/agent-rbac.middleware.ts',import.meta.url).href,()=>({agentPermissions:{create:()=>async()=>{},read:()=>async()=>{},update:()=>async()=>{},delete:()=>async()=>{}}}));
 const { registerJobRoutes } = await import('../../apps/gateway/src/routes/job.routes.ts');
 db.exec(`
   CREATE TABLE jobs (

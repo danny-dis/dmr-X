@@ -7,7 +7,7 @@ import { PageHeader, PageContainer } from '@/components/layout';
 import { Button } from '@/components/primitives/Button';
 import { Card } from '@/components/primitives/Card';
 import { Skeleton } from '@/components/primitives/Skeleton';
-import { useApiData } from '@/hooks/useApiData';
+import { useQuery } from '@tanstack/react-query';
 import { Admin } from '@/lib/admin';
 import { formatNumber } from '@/lib/formatters';
 
@@ -24,8 +24,8 @@ interface FreeTierSummary {
   providers: Array<{
     id: string;
     provider_name: string;
-    type?: 'keyless' | 'uncapped' | 'monthly';
-    tos_risk?: 'ok' | 'caution' | 'avoid';
+    type: 'keyless' | 'uncapped' | 'monthly';
+    tos_risk: 'ok' | 'caution' | 'avoid';
     models: Array<{
       model_id: string;
       monthly_token_budget: number;
@@ -58,11 +58,11 @@ interface FreeTierSummary {
 }
 
 export function FreeTierDashboardPage() {
-  const { data: summary, loading, refetch } = useApiData<FreeTierSummary>(
-    () => Admin.getFreeTierSummary(),
-    [],
-    { refetchInterval: 60000 }
-  );
+  const { data: summary, isLoading: loading, refetch } = useQuery({
+    queryKey: ['free-tier-summary'],
+    queryFn: () => Admin.getFreeTierSummary<FreeTierSummary>(),
+    refetchInterval: 60_000,
+  });
 
   return (
     <PageContainer>

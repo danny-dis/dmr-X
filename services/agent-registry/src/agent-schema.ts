@@ -71,7 +71,7 @@ export const AgentDefinitionCreateSchema = z.object({
   customTools: z.array(z.object({
     name: z.string().min(1),
     description: z.string(),
-    parameters: z.record(z.unknown()).optional(),
+    parameters: z.record(z.string(), z.unknown()).optional(),
   })).optional().default([]),
   workflow: z.object({
     id: z.string(),
@@ -81,7 +81,7 @@ export const AgentDefinitionCreateSchema = z.object({
       id: z.string(),
       name: z.string(),
       tool: z.string(),
-      input: z.record(z.unknown()).optional(),
+      input: z.record(z.string(), z.unknown()).optional(),
       dependsOn: z.array(z.string()).optional(),
       condition: z.object({
         field: z.string(),
@@ -96,7 +96,7 @@ export const AgentDefinitionCreateSchema = z.object({
       timeout: z.number().optional(),
       onError: z.enum(['fail', 'skip', 'retry']).optional(),
     })),
-    variables: z.record(z.unknown()).optional(),
+    variables: z.record(z.string(), z.unknown()).optional(),
     timeout: z.number().optional(),
   }).optional(),
   triggers: z.array(AgentTriggerSchema).optional().default([]),
@@ -164,7 +164,7 @@ export type AgentLifecyclePolicy = z.infer<typeof AgentLifecyclePolicySchema>;
 
 export const AgentInstanceCreateSchema = z.object({
   agentDefinitionId: z.string().uuid(),
-  configOverride: z.record(z.unknown()).optional().default({}),
+  configOverride: z.record(z.string(), z.unknown()).optional().default({}),
   runtimeMode: AgentRuntimeModeSchema.optional().default('persistent'),
   accessScope: AgentAccessScopeSchema.optional().default('shared'),
   lifecyclePolicy: AgentLifecyclePolicySchema.optional().default({}),

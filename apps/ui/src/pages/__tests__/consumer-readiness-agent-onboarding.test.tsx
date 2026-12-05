@@ -104,13 +104,13 @@ describe('consultancy agent onboarding and runtime truth', () => {
     expect(screen.getByText('Running Instances')).toBeInTheDocument();
     expect(screen.queryByText('Active Tasks')).not.toBeInTheDocument();
     expect(screen.queryByText('In-flight executions')).not.toBeInTheDocument();
-    expect(screen.getByText('Degraded')).toHaveClass('bg-warning-soft');
+    expect(screen.getByText('Gateway: Degraded')).toHaveClass('bg-warning/10');
   });
 
   it('shows unknown health with a non-success badge', () => {
     mockUseHealth.mockReturnValue({ data: undefined, isLoading: false });
     renderRuntime();
-    const badge = screen.getByText('Unknown');
-    expect(badge).not.toHaveClass('bg-success-soft');
+    const badge = screen.getByText('Gateway: Unknown');
+    expect(badge).toHaveClass('bg-surface-2/60');
   });
 });

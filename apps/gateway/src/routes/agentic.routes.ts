@@ -341,7 +341,7 @@ export async function agenticRoutes(server: FastifyInstance): Promise<void> {
   server.post('/agentic/chat', async (request, reply) => {
     const parsed = AgenticChatRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;

@@ -24,13 +24,14 @@ export interface FreeTierPool {
   monthly_tokens: number;
 }
 
-export function FreeTierBudgetCard({ summary }: FreeTierBudgetCardProps) {
-  return (
-    <Card className="p-6">
-      <div className="flex items-center gap-2 mb-4">
-        <Gift className="h-5 w-5 text-success" />
-        <h3 className="text-lg font-semibold">Free Tier Budget</h3>
-      </div>
+export interface FreeTierProvider {
+  id: string;
+  provider_name: string;
+  type: ProviderType;
+  tos_risk: TosRisk;
+  total_monthly_budget: number;
+  is_healthy: boolean;
+}
 
 export interface FreeTierSummaryData {
   total_monthly_budget?: number;

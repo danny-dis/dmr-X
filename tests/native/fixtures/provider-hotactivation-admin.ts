@@ -75,9 +75,13 @@ mock.module('../../../apps/gateway/src/services/compression.js', () => ({ compre
 mock.module('../../../apps/gateway/src/services/savings.js', () => ({ computeSavings: noop }));
 mock.module('../../../apps/gateway/src/middleware/auth.middleware.js', () => ({ refreshAdminKey: noop }));
 mock.module('../../../apps/gateway/src/routes/admin-ssrf.js', () => ({ validateBaseUrlForSSRF: async () => ({}) }));
-const { adminRoutes } = await import('../../../apps/gateway/src/routes/admin.routes.js');
 const require = createRequire(new URL('../../../apps/gateway/package.json', import.meta.url));
 const Fastify = require('fastify');
+// No top-level await here: bun test may execute the test body while this
+// module is suspended at a TLA import, leaving later consts in the TDZ.
+// Start the (mock-registered) import now and await it inside appFixture.
+const adminRoutesPromise = import('../../../apps/gateway/src/routes/admin.routes.js')
+ .then(m => m.adminRoutes);
 export function reset() {
  db.exec('DELETE FROM settings; DELETE FROM admin_audit_log; DELETE FROM model_classifications; DELETE FROM model_profiles; DELETE FROM provider_keys; DELETE FROM providers;');
  db.prepare('INSERT INTO providers(id, name, config) VALUES (?,?,?)').run('p1', 'inception', JSON.stringify({ apiKey: 'fixture:legacy-stale' }));
@@ -88,6 +92,7 @@ export function key(id: string, value: string, active = 1) {
  .run(id,'p1',id === 'default' ? 'Default' : id,`fixture:${value}`,active);
 }
 export async function appFixture() {
+ const adminRoutes = await adminRoutesPromise;
  const app = Fastify();
  const adapter = { setKeys: (keys: string[]) => { state.calls.push('pool'); state.pool=[...keys]; } };
  app.decorate('adapterRegistry', {

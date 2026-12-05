@@ -79,17 +79,27 @@ export const backendAlias = {
   'zod/v4': resolve(zodRoot, 'v4'),
 };
 
+// Every inline project resolves its own pool settings; the root-level cap is
+// not inherited by `test.projects`. Spread this into every project so a lane
+// can never fan out to one fork per test file and exhaust the host.
+const boundedPool = {
+  pool: 'forks' as const,
+  minWorkers: 1,
+  maxWorkers: 1,
+  fileParallelism: false,
+  execArgv: ['--max-old-space-size=2048'],
+  teardownTimeout: 30_000,
+  retry: 0,
+};
+
 export default defineConfig({
   resolve: {
     alias: backendAlias,
   },
   test: {
-    // Vitest 4+ removed poolOptions. Bound concurrency with supported
-    // settings so a default run cannot saturate this 8GB host.
-    pool: 'forks',
-    maxWorkers: 1,
-    fileParallelism: false,
-    execArgv: ['--max-old-space-size=2048'],
+    // Shared with every inline project below; root-only settings are not
+    // inherited by test.projects lanes.
+    ...boundedPool,
     coverage: {
       provider: 'v8',
       thresholds: {
@@ -104,11 +114,24 @@ export default defineConfig({
       {
         // Default (`bun run test`): unit tests only (fast, no gateway needed).
         resolve: {
-          alias: backendAlias,
+          alias: {
+            ...backendAlias,
+            // Lazy OTEL imports inside TelemetryService bypass vi.mock in the
+            // forks pool; alias them to controllable stubs for the unit lane.
+            '@opentelemetry/sdk-node': resolve(__dirname, 'tests/unit/stubs/otel-sdk-node.ts'),
+            '@opentelemetry/resources': resolve(__dirname, 'tests/unit/stubs/otel-resources.ts'),
+            '@opentelemetry/exporter-prometheus': resolve(__dirname, 'tests/unit/stubs/otel-exporter-prometheus.ts'),
+            '@opentelemetry/exporter-trace-otlp-http': resolve(__dirname, 'tests/unit/stubs/otel-exporter-trace.ts'),
+          },
         },
         test: {
           name: 'unit',
-          env: { NODE_ENV: 'test' },
+          env: {
+            NODE_ENV: 'test',
+            // Owned scratch roots for cold-start and hedge-admission fixtures.
+            DMRX_COLD_START_TEST_SCRATCH: 'C:/Users/pc/AppData/Local/Temp/opencode',
+            TMPDIR: 'C:/Users/pc/AppData/Local/Temp/opencode',
+          },
           globals: true,
           environment: 'node',
           include: ['tests/unit/**/*.test.ts'],
@@ -134,9 +157,8 @@ export default defineConfig({
             'tests/unit/mcp-input-validator.test.ts',
             'tests/unit/mcp-policy-engine.test.ts',
           ],
-          // Worker count and heap are bounded by supported root settings.
-          pool: 'forks',
-          retry: 1,
+          // Worker count, heap, and retry are bounded per project.
+          ...boundedPool,
         },
       },
       {
@@ -166,7 +188,7 @@ export default defineConfig({
           // 30s of late failures from a single broken gateway.
           testTimeout: 30_000,
           hookTimeout: 30_000,
-          pool: 'forks',
+          ...boundedPool,
           bail: 1,
         },
       },
@@ -204,7 +226,9 @@ export default defineConfig({
           include: ['tests/unit/mcp-policy-engine.test.ts', 'tests/unit/mcp-input-validator.test.ts'],
           server: { deps: { external: [/^bun:/] } },
           exclude: ['node_modules', 'dist', '.turbo', '.claude', '.openclaude'],
-          pool: 'forks',
+          testTimeout: 20_000,
+          hookTimeout: 30_000,
+          ...boundedPool,
         },
       },
       {
@@ -225,6 +249,10 @@ export default defineConfig({
           include: ['apps/ui/src/**/*.test.{ts,tsx}'],
           exclude: ['node_modules', 'dist', '.turbo', '.claude', '.openclaude'],
           setupFiles: [resolve(__dirname, 'apps/ui/src/test/setup.ts')],
+          testTimeout: 20_000,
+          hookTimeout: 30_000,
+          ...boundedPool,
+          execArgv: ['--max-old-space-size=1024'],
         },
       },
     ],

@@ -507,7 +507,9 @@ async function runTerminalScenario(phase: 'summary' | 'recovery', second: Unifie
   if (second instanceof Error) route.mockRejectedValueOnce(second);
   else route.mockResolvedValueOnce({ response: second });
   return runAgentChatLoop({
-    conversation, maxSteps: 4, model: 'prov-a/model-a', agentTools: [], agentToolDefs: [], body: {}, freeOnly: true,
+    // Summary phase exercises the hard cap: the first (only) turn's tool calls
+    // stay pending at maxSteps=1, so no summary/recovery dispatch may follow.
+    conversation, maxSteps: phase === 'summary' ? 1 : 4, model: 'prov-a/model-a', agentTools: [], agentToolDefs: [], body: {}, freeOnly: true,
     requestId: 'terminal', tenant: { id: 'tenant-1', name: 'tenant-1' },
     router: { route, getCandidates: () => [], getEffectiveCostFilter: () => 'all' },
     context: { definition: {} }, stream: false, onStreamEvent: () => {},

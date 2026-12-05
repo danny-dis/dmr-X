@@ -16,7 +16,7 @@ const {agentSessionStore}=await import('../../../services/agent-runtime/src/agen
 const {runAgentChatLoop,processApprovalDecisions}=await import('../../../apps/gateway/src/routes/agent-chat-loop.ts');
 sqlite.exec(`CREATE TABLE agent_sessions(id TEXT PRIMARY KEY,tenant_id TEXT,agent_instance_id TEXT,agent_definition_id TEXT,state TEXT,status TEXT,status_reason TEXT,last_turn INTEGER,loaded_skills TEXT,metadata TEXT,created_at TEXT,updated_at TEXT,expires_at TEXT)`);
 const source=readFileSync('apps/gateway/src/routes/agent-chat.routes.ts','utf8').replace(/\r\n/g,'\n');
-const callbacks=[...source.matchAll(/onCheckpoint:\s*(\(turn, conversation\) => \{[\s\S]*?\n        \}),\n        stopWhen/g)].map(m=>m[1]);
+const callbacks=[...source.matchAll(/onCheckpoint:\s*(\(turn, conversation\) => \{[\s\S]*?\n {8}\}),\n {8}stopWhen/g)].map(m=>m[1]);
 function checkpoint(index:number,id:string){expect(callbacks).toHaveLength(2);return new Function('agentSessionStore','tenant','convId','conversationId','instanceId','definition','loadedSkillIds','return '+callbacks[index])(agentSessionStore,{id:'owner'},id,id,'instance',{id:'definition'},[]);}
 function state(id:string,status:any='awaiting_approval'){return {...stateUtils.createInitialState(id),status,messages:[{role:'assistant',content:'',tool_calls:['a','b'].map(id=>({id,type:'function',function:{name:'write_file',arguments:'{}'}}))}],pendingToolCalls:['a','b'].map(id=>({id,name:'write_file',arguments:{}}))};}
 function seed(id:string,s:any,lastTurn=7,tenantId='owner',instanceId='instance'){expect(agentSessionStore.upsert({tenantId,conversationId:id,instanceId,state:s,lastTurn}).updated).toBe(true);}

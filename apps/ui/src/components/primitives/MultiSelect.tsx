@@ -19,6 +19,8 @@ export interface MultiSelectProps {
   emptyText?: string;
   className?: string;
   disabled?: boolean;
+  /** Optional id applied to the trigger, for <label htmlFor> association. */
+  id?: string;
   /** Optional label rendered above the trigger. */
   label?: string;
   /** Optional helper text rendered below the trigger. */
@@ -86,6 +88,7 @@ export function MultiSelect({
   emptyText = 'No results.',
   className,
   disabled,
+  id,
   label,
   description,
 }: MultiSelectProps) {
@@ -138,7 +141,7 @@ export function MultiSelect({
     <div className={cn('space-y-1.5', className)}>
       {label && <label className="text-sm font-medium">{label}</label>}
       <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
-        <MultiSelectTrigger disabled={disabled}>
+        <MultiSelectTrigger id={id} disabled={disabled}>
           {triggerLabel}
         </MultiSelectTrigger>
         <MultiSelectContent align="start">

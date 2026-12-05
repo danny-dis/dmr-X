@@ -1,7 +1,7 @@
 {
   "name": "@dmr-x/ui",
   "private": true,
-  "version": "0.5.20",
+  "version": "0.5.22",
   "type": "module",
   "scripts": {
     "dev": "bunx vite",
@@ -47,11 +47,11 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "react-hook-form": "7.70.0",
-    "react-router": "8.3.0",
+    "react-router": "8.5.3",
     "recharts": "2.15.4",
     "sonner": "2.0.7",
     "tailwind-merge": "3.4.0",
-    "zod": "3.23.0",
+    "zod": "^4.6.7",
     "zustand": "5.0.13"
   },
   "devDependencies": {
@@ -68,6 +68,6 @@
     "tailwindcss": "3.4.19",
     "tailwindcss-animate": "1.0.7",
     "typescript": "5.9.3",
-    "vite": "6.4.2"
+    "vite": "6.4.3"
   }
 }

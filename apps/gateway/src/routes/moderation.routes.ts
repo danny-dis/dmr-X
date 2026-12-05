@@ -16,7 +16,7 @@ export async function moderationRoutes(server: FastifyInstance): Promise<void> {
   server.post('/moderations', async (request, reply) => {
     const parsed = ModerationRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;

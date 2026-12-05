@@ -21,8 +21,10 @@ async function requestWithRetry(
     try {
       return await client.request('/v1/chat/completions', body);
     } catch (err) {
-      const is503 = err instanceof Error && /HTTP 503/.test(err.message);
-      if (!is503) throw err;
+      // 503 = no usable candidate; 502 = upstream attempt failed. Both mean
+      // this provider is down for the run — skip, don't fail the suite.
+      const isUnavailable = err instanceof Error && /HTTP (502|503)/.test(err.message);
+      if (!isUnavailable) throw err;
       if (i === attempts - 1) return null;
       await new Promise((resolve) => setTimeout(resolve, 1000 * (i + 1)));
     }

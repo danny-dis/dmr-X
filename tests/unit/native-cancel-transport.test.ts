@@ -22,7 +22,16 @@ vi.mock('@dmr-x/agent-runtime', () => ({
       const key = row.tenantId + ':' + row.conversationId;
       if (!f.sessions.has(key)) f.sessions.set(key, { agentInstanceId: row.instanceId, agentDefinitionId: row.agentDefinitionId,
         state: { id: row.conversationId, messages: [], status: 'in_progress', createdAt: 1, updatedAt: 1 }, metadata: {} });
-      return { outcome: 'owned' };
+      const existing = f.sessions.get(key);
+      return { outcome: 'owned', owner: { tenantId: row.tenantId, agentInstanceId: existing?.agentInstanceId ?? row.instanceId, agentDefinitionId: existing?.agentDefinitionId ?? row.agentDefinitionId } };
+    },
+    getOwnership: (conversationId: string) => {
+      for (const [key, row] of f.sessions.entries()) {
+        if (row.state?.id === conversationId || key.endsWith(':' + conversationId)) {
+          return { tenantId: key.split(':')[0], agentInstanceId: row.agentInstanceId, agentDefinitionId: row.agentDefinitionId };
+        }
+      }
+      return null;
     },
     upsert: (row: any) => { const key = row.tenantId + ':' + row.conversationId;
       f.sessions.set(key, { ...f.sessions.get(key), ...row, agentInstanceId: row.instanceId }); return { updated: true }; },

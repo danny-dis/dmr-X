@@ -20,7 +20,7 @@ export async function audioSeparationRoutes(server: FastifyInstance): Promise<vo
   server.post('/audio/separate', async (request, reply) => {
     const parsed = SeparateRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;

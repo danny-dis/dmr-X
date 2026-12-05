@@ -19,7 +19,7 @@ export async function embeddingsRoutes(server: FastifyInstance): Promise<void> {
   server.post('/embeddings', async (request, reply) => {
     const parsed = EmbeddingRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;

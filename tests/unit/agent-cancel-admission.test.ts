@@ -6,6 +6,14 @@ vi.mock('@dmr-x/agent-runtime', () => ({
   agentRuntimeService: { loadContext: async (id: string, tenant: string) => ({ instanceId: id, tenantId: tenant, definition: { id: 'def-' + id } }) },
   agentSessionStore: {
     get: (tenant: string, conversation: string) => f.sessions.get(tenant + ':' + conversation),
+    getOwnership: (conversationId: string) => {
+      for (const [key, row] of f.sessions.entries()) {
+        if (row.state?.id === conversationId || key.endsWith(':' + conversationId)) {
+          return { tenantId: key.split(':')[0], agentInstanceId: row.agentInstanceId, agentDefinitionId: row.agentDefinitionId };
+        }
+      }
+      return null;
+    },
     upsert: (row: any) => { f.upsert(row); f.sessions.set(row.tenantId + ':' + row.conversationId, { ...row, agentInstanceId: row.instanceId }); },
   },
 }));

@@ -80,7 +80,8 @@ describe('Final routing review regressions', () => {
   });
   it('loads the quota vector module in Bun without exporting erased TypeScript types', () => {
     const modulePath = fileURLToPath(new URL('../../services/quota/src/quota-vector.ts', import.meta.url));
-    const result = spawnSync('bun', ['--no-env-file', '-e', `import(${JSON.stringify(modulePath.replaceAll('\\', '/'))}).then(m => console.log(typeof m.buildVector))`], { encoding: 'utf8', timeout: 15_000 });
+    const bunPath = process.env.DMRX_BUN_PATH ?? (/bun(?:\.exe)?$/i.test(process.execPath) ? process.execPath : 'bun');
+    const result = spawnSync(bunPath, ['--no-env-file', '-e', `import(${JSON.stringify(modulePath.replaceAll('\\', '/'))}).then(m => console.log(typeof m.buildVector))`], { encoding: 'utf8', timeout: 15_000 });
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe('function');
   });

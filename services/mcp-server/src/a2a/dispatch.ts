@@ -98,7 +98,6 @@ export async function dispatchTask(taskId: string, headers: RequestHeaders): Pro
   if (!task) throw new Error(`Task ${taskId} not found`);
 
   tm.setStatus(taskId, 'working');
-  const taskController = tm.registerController(taskId);
 
   const gatewayUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:3000';
   const apiKey = resolveGatewayKey(headers);
@@ -117,8 +116,12 @@ export async function dispatchTask(taskId: string, headers: RequestHeaders): Pro
   const timeoutMs = taskTimeoutMs(turnCount);
 
   // One controller for both the deadline and the cancel path, so there is a
-  // single signal and a cancel cannot race a fresh timeout.
-  const controller = new AbortController();
+  // single signal and a cancel cannot race a fresh timeout. registerController
+  // stores it with the task manager (superseding any prior dispatch) so
+  // tasks/cancel can abort this signal; registerDispatch below additionally
+  // tracks it as the in-flight dispatch. Terminal status cleanup in the task
+  // manager removes the controllers entry when this dispatch finishes.
+  const controller = tm.registerController(taskId);
   const deadline = setTimeout(() => controller.abort(new DOMException('Dispatch timed out', 'TimeoutError')), timeoutMs);
   (deadline as unknown as { unref?: () => void }).unref?.();
   const releaseDispatch = tm.registerDispatch(taskId, controller);

@@ -445,7 +445,7 @@ export class RateLimitService {
     const hit = this.rateLimitHits.get(key) || { timestamps: [] };
 
     // Prune hits older than 24h
-    hit.timestamps = hit.timestamps.filter(t => t > now - 24 * 60 * 60_1000);
+    hit.timestamps = hit.timestamps.filter(t => t > now - 24 * 60 * 60 * 1000);
     hit.timestamps.push(now);
     this.rateLimitHits.set(key, hit);
 

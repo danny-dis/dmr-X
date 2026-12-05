@@ -39,7 +39,7 @@ export function registerCompressionStudioRoutes(server: FastifyInstance, deps: S
     }, async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const parsed = CompressionPreviewSchema.safeParse(request.body);
-      if (!parsed.success) return reply.code(400).send({ error: 'Invalid request', details: parsed.error.errors });
+      if (!parsed.success) return reply.code(400).send({ error: 'Invalid request', details: parsed.error.issues });
       if (parsed.data.engine === 'headroom') return reply.code(422).send({
         error: 'Headroom preview is unavailable; choose a local engine. No remote request was made.',
       });

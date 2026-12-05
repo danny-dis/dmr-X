@@ -53,7 +53,7 @@ export async function promptRoutes(server: FastifyInstance): Promise<void> {
     const query = request.query as Record<string, string>;
     const parsed = ListPromptsSchema.safeParse(query);
     if (!parsed.success) {
-      throw new ValidationError('Invalid query parameters', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid query parameters', { errors: parsed.error.issues });
     }
 
     return library.list(parsed.data);
@@ -128,7 +128,7 @@ export async function promptRoutes(server: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const parsed = PreviewPromptSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const body = parsed.data;
 

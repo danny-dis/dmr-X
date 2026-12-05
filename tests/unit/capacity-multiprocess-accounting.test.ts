@@ -84,12 +84,14 @@ describe('durable shared capacity accounting', () => {
     expect((await manager.reserve('observed-provider','m','k',{})).success).toBe(false);
   });
   it('admits no more than three simultaneous upstream calls from eight OS processes', async () => {
-    closeDb(); // Flush initialization before other processes open the physical file.
+    await closeDb(); // Flush initialization before other processes open the physical file.
     const barrier = mkdtempSync(join(tmpdir(), 'dmrx-capacity-barrier-'));
-    const tsconfig = join(barrier, 'tsconfig.json');
-    writeFileSync(tsconfig, JSON.stringify({compilerOptions:{baseUrl:process.cwd(),paths:{'@dmr-x/db':['packages/db/src/index.ts'],'@dmr-x/utils':['packages/utils/src/index.ts']}}}));
     const children = Array.from({length:8},(_,i)=>{
       const id = `actor-${i}`;
+      // Per-child tsconfig copy: sharing one --tsconfig-override file across
+      // concurrent Bun processes trips a Bun fd bug on Windows.
+      const tsconfig = join(barrier, `tsconfig-${id}.json`);
+      writeFileSync(tsconfig, JSON.stringify({compilerOptions:{baseUrl:process.cwd(),paths:{'@dmr-x/db':['packages/db/src/index.ts'],'@dmr-x/utils':['packages/utils/src/index.ts']}}}));
       const child = spawn('bun',['--tsconfig-override',tsconfig,'tests/fixtures/sqlite-capacity-worker.ts',directory,barrier,id],{cwd:process.cwd(),stdio:['ignore','pipe','pipe']});
       let output = '';
       child.stdout.on('data',d=>{output+=String(d);});

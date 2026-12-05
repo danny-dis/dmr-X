@@ -82,8 +82,8 @@ describe('Runtime metrics and health truthfulness', () => {
     renderRuntime();
 
     expect(getTile('Running Instances').getByText('1')).toBeInTheDocument();
-    expect(getTile('Active Tasks').getByText('Unavailable')).toBeInTheDocument();
-    expect(getTile('Active Tasks').getByText(/in-flight execution count unavailable/i)).toBeInTheDocument();
+    expect(getTile('Task executions').getByText('Unavailable')).toBeInTheDocument();
+    expect(getTile('Task executions').getByText(/in-flight execution count unavailable/i)).toBeInTheDocument();
     expect(screen.getByText('Gateway: Degraded')).toHaveClass('bg-warning/10');
   });
 
@@ -95,7 +95,7 @@ describe('Runtime metrics and health truthfulness', () => {
     renderRuntime();
 
     expect(getTile('Running Instances').getByText('0')).toBeInTheDocument();
-    expect(getTile('Active Tasks').getByText('Unavailable')).toBeInTheDocument();
+    expect(getTile('Task executions').getByText('Unavailable')).toBeInTheDocument();
     expect(screen.getByText('Gateway: Unknown')).toHaveClass('bg-surface-2/60');
   });
 
@@ -107,7 +107,7 @@ describe('Runtime metrics and health truthfulness', () => {
     renderRuntime();
 
     expect(screen.getByText('Gateway: Checking health')).toHaveClass('bg-surface-2/60');
-    expect(getTile('Active Tasks').getByText('Unavailable')).toBeInTheDocument();
+    expect(getTile('Task executions').getByText('Unavailable')).toBeInTheDocument();
     expect(screen.queryByText('Gateway: Operational')).not.toBeInTheDocument();
   });
 
@@ -154,7 +154,7 @@ describe('Runtime metrics and health truthfulness', () => {
     });
     renderRuntime();
 
-    expect(getTile('Active Tasks').getByText('Unavailable')).toBeInTheDocument();
+    expect(getTile('Task executions').getByText('Unavailable')).toBeInTheDocument();
     expect(screen.getByText('Gateway: Health unavailable')).toHaveClass('bg-warning/10');
     expect(screen.queryByText('Running Instances')).not.toBeInTheDocument();
     expect(screen.getAllByRole('alert').length).toBeGreaterThan(0);

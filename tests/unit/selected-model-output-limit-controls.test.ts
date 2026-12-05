@@ -45,8 +45,7 @@ afterEach(async () => {
   db.close();upstream.closeAllConnections();await new Promise<void>(r=>upstream.close(()=>r()));await adapter.dispose();vi.restoreAllMocks();
 });
 describe('selected dispatch negative controls and HTTP fallback isolation',()=>{
-  it.each([['command-r7b-12-2024',4096],['command-a-03-2025',8192],['invented-smaller',257]] as const)
-  ('clamps known %s limit %i without increasing smaller caller caps',async(id,cap)=>{
+  it.each([['command-r7b-12-2024',4096],['command-a-03-2025',8192],['invented-smaller',257]] as const)('clamps known %s limit %i without increasing smaller caller caps',async(id,cap)=>{
     add('owned',id,cap);limits.set(id,cap);
     const executor=createGatewayAdapterExecutor(()=>adapter,createModelOutputLimitResolver(db));
     await executor.execute('owned',id,request(32000));await executor.execute('owned',id,request(128));await executor.execute('owned',id,request());
@@ -58,8 +57,7 @@ describe('selected dispatch negative controls and HTTP fallback isolation',()=>{
     await executor.execute('owned','unknown',request(32000));await executor.execute('owned','unknown',request(128));await executor.execute('owned','unknown',request());
     expect(payloads.map(p=>p.max_tokens)).toEqual([32000,128,undefined]);
   });
-  it.each([0,-1,1.5,Number.MAX_SAFE_INTEGER+1,Infinity,NaN,'4096',true,{}])
-  ('rejects invalid metadata %s terminally before HTTP, fallback or health penalty',async cap=>{
+  it.each([0,-1,1.5,Number.MAX_SAFE_INTEGER+1,Infinity,NaN,'4096',true,{}])('rejects invalid metadata %s terminally before HTTP, fallback or health penalty',async cap=>{
     const health=vi.fn();const router=new Router({epsilon:0,enableDecomposition:false,onProviderFailure:health});
     router.setCandidates([model('primary','bad-metadata',4096,.99),model('fallback','bad-metadata',8192,.5)]);
     router.setAdapterExecutor(createGatewayAdapterExecutor(()=>adapter,(providerId)=>providerId==='primary'?cap:8192));

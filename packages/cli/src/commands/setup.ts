@@ -14,8 +14,6 @@ import { Command } from 'commander';
 import ora from 'ora';
 import { writeClaudeSettings } from '../lib/client-claude';
 
-import { writeClaudeSettings } from '../lib/client-claude';
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------

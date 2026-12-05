@@ -66,7 +66,7 @@ const AutotuneAnalyzeSchema = z.object({
   message: z.string().min(1),
   conversation_history: z.array(ChatMessageSchema).optional(),
   strategy: z.enum(['adaptive', 'precise', 'balanced', 'creative', 'chaotic']).optional(),
-  overrides: z.record(z.number()).optional(),
+  overrides: z.record(z.string(), z.number()).optional(),
 });
 
 const ParseltongueEncodeSchema = z.object({
@@ -148,7 +148,7 @@ export async function godmodeRoutes(server: FastifyInstance): Promise<void> {
   server.post('/godmode/ultraplinian', async (request, reply) => {
     const parsed = UltraplinianSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data as UltraplinianRequest & { stream?: boolean };
@@ -185,7 +185,7 @@ export async function godmodeRoutes(server: FastifyInstance): Promise<void> {
   server.post('/godmode/consortium', async (request, reply) => {
     const parsed = ConsortiumSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data as ConsortiumRequest & { stream?: boolean };
@@ -365,7 +365,7 @@ export async function godmodeRoutes(server: FastifyInstance): Promise<void> {
   server.post('/godmode/autotune', async (request, reply) => {
     const parsed = AutotuneAnalyzeSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data as AutotuneAnalyzeRequest;
@@ -379,7 +379,7 @@ export async function godmodeRoutes(server: FastifyInstance): Promise<void> {
   server.post('/godmode/parseltongue', async (request, reply) => {
     const parsed = ParseltongueEncodeSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data as ParseltongueEncodeRequest;
@@ -393,7 +393,7 @@ export async function godmodeRoutes(server: FastifyInstance): Promise<void> {
   server.post('/godmode/transform', async (request, reply) => {
     const parsed = TransformSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data as TransformRequest;

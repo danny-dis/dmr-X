@@ -23,6 +23,13 @@ async function bounded<T>(promise: Promise<T>, label: string): Promise<T> {
     })]);
   } finally { clearTimeout(timer); }
 }
+// WHATWG requires pending reads/closed to reject with TypeError on
+// releaseLock(), but Bun 1.3 rejects with an AbortError DOMException
+// ("Stream reader cancelled via releaseLock()"). Both are the same native
+// release rejection; accept either spelling, nothing else.
+const isReleaseLockRejection = (error: unknown): boolean =>
+  error instanceof TypeError ||
+  (error instanceof Error && error.name === 'AbortError' && /releaseLock/.test(error.message));
 const isChunk = (value: unknown): value is StreamChunk =>
   value !== null && typeof value === 'object' && 'type' in value &&
   (value.type === 'token' || value.type === 'done');
@@ -141,7 +148,7 @@ async function fixture(name: string, run: (f: {
       // releaseLock also rejects closed. Handle only intentional release errors;
       // any other closed rejection is retained and asserted, never accepted as EOF.
       void reader.closed.catch(error => {
-        if (!released.has(reader) || !(error instanceof TypeError)) unexpectedClosed.push(error);
+        if (!released.has(reader) || !isReleaseLockRejection(error)) unexpectedClosed.push(error);
       });
       return reader;
     };
@@ -178,7 +185,7 @@ async function fixture(name: string, run: (f: {
         const rejected = await bounded(abandoned, 'abandoned output read rejection');
         expect(rejected.kind).toBe('error');
         if (rejected.kind !== 'error') throw new Error('Abandoned pending read unexpectedly resolved');
-        expect(rejected.error).toBeInstanceOf(TypeError);
+        expect(isReleaseLockRejection(rejected.error)).toBe(true);
         publish(wire); // Only now, with NO output reader.
         const queued = await bounded(observation.queued.promise, 'actual ownerless OUTER native enqueue');
         expect(queued.locked).toBe(false);

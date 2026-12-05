@@ -415,10 +415,21 @@ describe('protocol interop with independent SDK fixtures', () => {
   });
 
   it('runs stateless requests without advertising or requiring a session', async () => {
-    const server = fixtureServer();
-    const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    await server.connect(transport);
-    const base = await listen((req, res) => void transport.handleRequest(req, res));
+    // SDK stateless contract: a fresh McpServer + transport per request. A
+    // single reused instance rejects the SDK Client's initialize (HTTP 500)
+    // once a raw initialize has consumed it (SDK server 2.4.0).
+    const base = await listen((req, res) => {
+      void (async () => {
+        const server = fixtureServer();
+        const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+        await server.connect(transport);
+        res.on('finish', () => {
+          void transport.close().catch(() => undefined);
+          void server.close().catch(() => undefined);
+        });
+        await transport.handleRequest(req, res);
+      })();
+    });
 
     const init = await postMcp(base, initialize(MCP_LATEST_PROTOCOL_VERSION));
     expect(init.status).toBe(200);
@@ -426,8 +437,6 @@ describe('protocol interop with independent SDK fixtures', () => {
     expect(init.headers.get('mcp-session-id')).toBeNull();
 
     await clientStatelessRoundTrip(base);
-    await transport.close();
-    await server.close();
   });
 
   async function clientStatelessRoundTrip(base: string) {

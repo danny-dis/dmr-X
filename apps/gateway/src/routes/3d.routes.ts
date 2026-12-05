@@ -22,7 +22,7 @@ export async function threeDRoutes(server: FastifyInstance): Promise<void> {
   server.post('/3d/generate', async (request, reply) => {
     const parsed = Generate3DRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;

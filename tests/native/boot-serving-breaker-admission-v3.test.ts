@@ -7,6 +7,8 @@ import { ProviderUnavailableError, type UnifiedRequest, type UnifiedResponse } f
 import type { ProviderAdapter } from '../../services/adapters/src/adapter.interface.js';
 import { AdapterRegistry } from '../../services/adapters/src/adapter-registry.js';
 import { GenericOpenAIAdapter } from '../../services/adapters/src/generic-openai/generic-openai.adapter.js';
+import { createGatewayAdapterExecutor } from '../../apps/gateway/src/lib/adapter-executor.js';
+import { createModelOutputLimitResolver } from '../../apps/gateway/src/lib/model-output-limit.js';
 
 // The rejected proposal is read as source, never installed or imported. Only
 // the actual public decoration and executor registration are extracted.
@@ -43,6 +45,9 @@ afterEach(async () => { for (const dispose of cleanup.splice(0).reverse()) await
 function fixture(providerId: string) {
   const db = new Database(':memory:');
   db.exec('CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE)');
+  // The extracted registration constructs the real output-limit resolver,
+  // which prepares its catalog statement against model_profiles at install.
+  db.exec('CREATE TABLE model_profiles (provider_id TEXT, model_id TEXT, max_output_tokens INTEGER)');
   const name = 'breaker-fixture';
   db.prepare('INSERT INTO providers VALUES (?,?)').run(providerId, name);
   const registry = new AdapterRegistry();
@@ -63,7 +68,7 @@ function fixture(providerId: string) {
     },
   };
   const router = { setAdapterExecutor(value: Executor) { executor = value; } };
-  new Function('server', 'router', 'adapterRegistry', 'db', 'ProviderUnavailableError', code)(server, router, registry, db, ProviderUnavailableError);
+  new Function('server', 'router', 'adapterRegistry', 'db', 'ProviderUnavailableError', 'createGatewayAdapterExecutor', 'createModelOutputLimitResolver', code)(server, router, registry, db, ProviderUnavailableError, createGatewayAdapterExecutor, createModelOutputLimitResolver);
   if (!executor || !lookup) throw new Error('Actual serving installation did not execute');
   const installedExecutor: Executor = executor;
   cleanup.push(async () => { transport.mockRestore(); await registry.disposeAll(); db.close(); });

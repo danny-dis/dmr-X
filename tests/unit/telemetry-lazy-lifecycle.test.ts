@@ -7,28 +7,20 @@ const state = vi.hoisted(() => ({
   traceShutdown: vi.fn(async () => {}),
   promConstruct: vi.fn(), traceConstruct: vi.fn(),
 }));
-vi.mock('@opentelemetry/sdk-node', () => ({ NodeSDK: class {
-  constructor(config: Record<string, unknown>) { state.sdkConfigs.push(config); }
-  start() { return state.sdkStart(); }
-  shutdown() { return state.sdkShutdown(); }
-} }));
-vi.mock('@opentelemetry/resources', () => ({ resourceFromAttributes: (a: unknown) => a }));
-vi.mock('@opentelemetry/exporter-prometheus', () => ({ PrometheusExporter: class {
-  constructor() { state.promConstruct(); }
-  startServer() { return state.promStart(); }
-  shutdown() { return state.promShutdown(); }
-} }));
-vi.mock('@opentelemetry/exporter-trace-otlp-http', () => ({ OTLPTraceExporter: class {
-  constructor() { state.traceConstruct(); }
-  shutdown() { return state.traceShutdown(); }
-} }));
+// The unit lane aliases @opentelemetry/* to tests/unit/stubs/* (see
+// vitest.config.ts); those stubs delegate to this state object via globalThis.
+(globalThis as unknown as Record<string, unknown>).__dmrxOtelLifecycleState = state;
 import { TelemetryService } from '../../services/telemetry/src/telemetry.service.js';
 
 beforeEach(() => {
-  vi.resetAllMocks(); state.sdkConfigs.length = 0;
-  state.sdkShutdown.mockResolvedValue(undefined);
-  state.promShutdown.mockResolvedValue(undefined); state.promStart.mockResolvedValue(undefined);
-  state.traceShutdown.mockResolvedValue(undefined);
+  (globalThis as unknown as Record<string, unknown>).__dmrxOtelLifecycleState = state;
+  state.sdkConfigs.length = 0;
+  state.sdkStart.mockReset();
+  state.sdkShutdown.mockReset().mockResolvedValue(undefined);
+  state.promShutdown.mockReset().mockResolvedValue(undefined);
+  state.promStart.mockReset().mockResolvedValue(undefined);
+  state.traceShutdown.mockReset().mockResolvedValue(undefined);
+  state.promConstruct.mockReset(); state.traceConstruct.mockReset();
 });
 describe('lazy telemetry lifecycle', () => {
   it('joins shutdown while the lazy SDK import itself is pending', async () => {
@@ -36,13 +28,9 @@ describe('lazy telemetry lifecycle', () => {
     let entered!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
     const reached = new Promise<void>(resolve => { entered = resolve; });
-    const sdkModule = () => ({ NodeSDK: class {
-      constructor(config: Record<string, unknown>) { state.sdkConfigs.push(config); }
-      start() { return state.sdkStart(); }
-      shutdown() { return state.sdkShutdown(); }
-    } });
-    vi.resetModules();
-    vi.doMock('@opentelemetry/sdk-node', async () => { entered(); await pending; return sdkModule(); });
+    const globals = globalThis as unknown as Record<string, unknown>;
+    globals.__dmrxOtelSdkImportGate = pending;
+    globals.__dmrxOtelSdkImportEntered = entered;
     const service = new TelemetryService({ enableMetrics: true, enableTracing: false });
     try {
       const start = service.start(), duplicate = service.start();
@@ -56,7 +44,8 @@ describe('lazy telemetry lifecycle', () => {
       expect(service.isStarted()).toBe(false);
     } finally {
       release(); await service.shutdown();
-      vi.resetModules(); vi.doMock('@opentelemetry/sdk-node', sdkModule);
+      delete globals.__dmrxOtelSdkImportGate;
+      delete globals.__dmrxOtelSdkImportEntered;
     }
   });
   it('shares exporter cleanup with SDK-owned shutdown exactly once', async () => {

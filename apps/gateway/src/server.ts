@@ -22,6 +22,7 @@ import { quotaService, getRateLimitService } from '@dmr-x/quota';
 import { policyService } from '@dmr-x/policy';
 import { createGatewayAdapterExecutor } from './lib/adapter-executor.js';
 import { createModelOutputLimitResolver } from './lib/model-output-limit.js';
+import { withProviderRuntimeOwnership } from './lib/provider-runtime-reconcile.js';
 import Fastify from 'fastify';
 
 import { initializeAdapters } from './adapter-init.js';
@@ -49,8 +50,6 @@ import { audioSeparationRoutes } from './routes/audio-separation.routes.js';
 import { audioRoutes } from './routes/audio.routes.js';
 import { chatRoutes } from './routes/chat.routes.js';
 import { responsesRoutes } from './routes/responses.routes.js';
-import { registerAgentTeamRoutes } from './routes/agent-team.routes.js';
-import { agentSessionSharingRoutes } from './routes/agent-session-sharing.routes.js';
 import { embeddingsRoutes } from './routes/embeddings.routes.js';
 import { imagesRoutes } from './routes/images.routes.js';
 import { modelsRoutes } from './routes/models.routes.js';
@@ -748,9 +747,11 @@ void (async () => {
     logger.info('Registering route: skillRoutes');
     await server.register(registerSkillRoutes, { prefix: '/v1' });
     logger.info('Registering route: jobRoutes');
+    // registerJobRoutes also registers the agent-team routes under /v1;
+    // registering them again here duplicates every /v1/agent-teams route.
     await server.register(registerJobRoutes, { prefix: '/v1' });
-    await server.register(registerAgentTeamRoutes, { prefix: '/v1' });
-    await server.register(agentSessionSharingRoutes, { prefix: '/v1' });
+    // agentChatRoutes registers the session-sharing routes under /v1;
+    // registering them again here duplicates every shares route.
     logger.info('Registering route: agentChatRoutes');
     await server.register(agentChatRoutes, { prefix: '/v1' });
     logger.info('Registering route: agentDispatchRoutes');

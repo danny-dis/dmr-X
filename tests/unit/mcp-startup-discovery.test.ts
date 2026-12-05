@@ -9,7 +9,8 @@ import { beforeAll, describe, it, expect } from 'vitest';
 import { Client, SSEClientTransport } from '@modelcontextprotocol/client';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const bun = process.env.DMRX_TEST_BUN;
+const bun = process.env.DMRX_TEST_BUN ?? process.env.DMRX_BUN_PATH
+  ?? (/bun(?:\.exe)?$/i.test(process.execPath) ? process.execPath : 'bun');
 const definitionId = '10000000-0000-4000-8000-000000000001';
 const instanceId = '20000000-0000-4000-8000-000000000001';
 const bearer = 'synthetic-mcp-startup-bearer';
@@ -139,10 +140,10 @@ async function exercise(mode: string, extraEnv: Record<string, string> = {}) {
         protocol.push({ transport, sdkInitializeListCall: 'passed', bootstrapNoise });
       } finally { await client.close(); }
       if (transport === 'sse') {
-        for (let n = 0; n < 20; n++) {
+        for (let n = 0; n < 100; n++) {
           const health = await (await fetch(`${base}/health`)).json() as { sessions: number };
           if (health.sessions === 0) break;
-          await pause(20);
+          await pause(50);
         }
         expect(await (await fetch(`${base}/health`)).json()).toMatchObject({ sessions: 0 });
       }

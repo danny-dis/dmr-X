@@ -41,7 +41,10 @@ const FIXTURE_RUNTIME = process.env.DMRX_BUN_PATH ?? process.execPath;
 if (!path.isAbsolute(FIXTURE_RUNTIME) || !fs.statSync(FIXTURE_RUNTIME).isFile()) throw new Error('Owned fixture runtime must be an existing absolute executable');
 const fixtureArgs = (...args: string[]) => [...(/^bun(?:\.exe)?$/i.test(path.basename(FIXTURE_RUNTIME)) ? ['--no-env-file'] : []), ...args];
 
-const GUARD_MS = 1200; // independent child-side fuse; bounds even spawnSync on RED
+// Independent child-side fuse; bounds even spawnSync on RED. The fuse starts
+// when the held fixture process starts, so win32 needs headroom for the slow
+// process spawns (init, remote) that precede a held clone fetch.
+const GUARD_MS = process.platform === 'win32' ? 6000 : 1200;
 let root: string;
 let dir: string;
 let holdVerb: string;
@@ -83,7 +86,9 @@ function seedInstalled(): void {
 function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
-async function waitFor(predicate: () => boolean, budget = 600): Promise<void> {
+// Default bound covers multi-spawn clone sequences; win32 process creation
+// plus Defender scanning routinely exceeds 600ms before a held fetch starts.
+async function waitFor(predicate: () => boolean, budget = process.platform === 'win32' ? 4000 : 600): Promise<void> {
   const deadline = performance.now() + budget;
   while (!predicate()) {
     if (performance.now() >= deadline) throw new Error('owned fixture condition exceeded bound');
@@ -409,7 +414,10 @@ describe('proposed helper work ownership: bounded cancellation and timeout', () 
     it(`${kind}: timeout rejects and reaps work before the fixture fuse`, async () => {
       if (kind === 'install') seedInstalled();
       holdFor(kind);
-      await expect(call(kind, { timeoutMs: 600 })).rejects.toMatchObject({ name: 'TimeoutError' });
+      // Clone holds the 3rd sequential command; on win32 the shared deadline
+      // must outlast init+remote spawns yet land before the fixture fuse.
+      const timeoutMs = kind === 'clone' && process.platform === 'win32' ? 2500 : 600;
+      await expect(call(kind, { timeoutMs })).rejects.toMatchObject({ name: 'TimeoutError' });
       assertKilledWithoutFuse();
       const { pid } = JSON.parse(fs.readFileSync(path.join(root, 'hold.started'), 'utf8'));
       await waitFor(() => !alive(pid));

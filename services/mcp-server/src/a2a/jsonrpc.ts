@@ -113,43 +113,6 @@ export interface StreamSink {
 }
 
 const VALID_PART_KINDS = new Set(['text', 'file', 'data']);
-const V1_STATE: Record<string, string> = {
-  submitted: 'TASK_STATE_SUBMITTED',
-  working: 'TASK_STATE_WORKING',
-  'input-required': 'TASK_STATE_INPUT_REQUIRED',
-  completed: 'TASK_STATE_COMPLETED',
-  canceled: 'TASK_STATE_CANCELED',
-  failed: 'TASK_STATE_FAILED',
-  rejected: 'TASK_STATE_REJECTED',
-  'auth-required': 'TASK_STATE_AUTH_REQUIRED',
-  unknown: 'TASK_STATE_UNKNOWN',
-};
-
-function normalizeRole(role: unknown): 'user' | 'agent' | null {
-  if (role === 'user' || role === 'ROLE_USER') return 'user';
-  if (role === 'agent' || role === 'ROLE_AGENT') return 'agent';
-  return null;
-}
-
-function toWireMessage(message: TaskMessage, version?: string): TaskMessage {
-  if (version !== '1.0') return message;
-  return { ...message, role: message.role === 'user' ? 'ROLE_USER' as never : 'ROLE_AGENT' as never };
-}
-
-function toWireTask(task: Task, version?: string): Task {
-  if (version !== '1.0') return task;
-  return {
-    ...task,
-    status: {
-      ...task.status,
-      state: V1_STATE[task.status.state] || 'TASK_STATE_UNKNOWN',
-      ...(task.status.message ? { message: toWireMessage(task.status.message, version) } : {}),
-    },
-    history: task.history.map((m) => toWireMessage(m, version)),
-  };
-}
-
-
 function normalizeRole(role: unknown): 'user' | 'agent' | null {
   if (role === 'user' || role === 'ROLE_USER') return 'user';
   if (role === 'agent' || role === 'ROLE_AGENT') return 'agent';
@@ -319,10 +282,7 @@ export async function handleRpc(
           'Task is in a terminal state and cannot accept further messages; start a new task with the same contextId',
         );
       }
-      const push = await registerInlinePushConfig(task.id, req.params);
-      if (!push.ok) {
-        return rpcError(id, A2A_ERR.WEBHOOK_NOT_ALLOWED, `Push notification URL rejected: ${push.error}`);
-      }
+      registerInlinePushConfig(task.id, req.params);
       const finalTask = await dispatchTask(task.id, headers);
       return rpcResult(id, wireTaskResult(finalTask, context.version, { wrap: true }));
     }
@@ -590,11 +550,7 @@ export async function handleRpcStream(
         );
         return;
       }
-      const push = await registerInlinePushConfig(task.id, req.params);
-      if (!push.ok) {
-        sink.send(rpcError(id, A2A_ERR.WEBHOOK_NOT_ALLOWED, `Push notification URL rejected: ${push.error}`));
-        return;
-      }
+      registerInlinePushConfig(task.id, req.params);
 
       // First event is the Task itself (spec), then one status-update per real
       // state change. Previously the second event re-sent the *same* `submitted`

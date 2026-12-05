@@ -2,7 +2,10 @@ import { expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { appendFileSync } from 'node:fs';
 import { CohereAdapter } from '@dmr-x/adapters';
-import { Router } from '@dmr-x/router';
+// '@dmr-x/router' is only linked under apps/gateway/node_modules (it is not a
+// root dependency), so a root-level native test cannot resolve the bare
+// specifier. Consume the same compiled package entry the gateway dist uses.
+import { Router } from '../../services/router/dist/index.js';
 import type { ProviderModel, UnifiedRequest } from '@dmr-x/core';
 import { createGatewayAdapterExecutor } from '../../apps/gateway/dist/lib/adapter-executor.js';
 import { createModelOutputLimitResolver } from '../../apps/gateway/dist/lib/model-output-limit.js';

@@ -17,7 +17,7 @@ export async function countTokensRoutes(server: FastifyInstance): Promise<void> 
   server.post('/messages/count_tokens', async (request, reply) => {
     const parsed = CountTokensSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;

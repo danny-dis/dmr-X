@@ -191,6 +191,8 @@ export class A2ATaskManager {
   private contextOwners = new Map<string, OwnerId>();
   /** In-flight downstream dispatch per task, so a cancel can abort it. */
   private inflight = new Map<string, AbortController>();
+  /** Per-task AbortController handed to dispatch; aborted by cancelTask. */
+  private controllers = new Map<string, AbortController>();
   private readonly maxTasks: number;
 
   constructor(opts?: { maxTasks?: number }) {
@@ -321,7 +323,7 @@ export class A2ATaskManager {
   /** Owner-scoped cancel. Aborts any in-flight downstream request. */
   cancelOwnedTask(ownerId: OwnerId | undefined, id: string): { task?: Task; error?: 'not-found' | 'not-cancelable' } {
     if (!this.authorize(id, ownerId)) return { error: 'not-found' };
-    return this.cancelTask(id);
+    return this.cancelTask(id, ownerId);
   }
 
   /** Owner-scoped push-config write. Validates the URL before storing it. */
@@ -368,9 +370,6 @@ export class A2ATaskManager {
   ): CreateTaskResult {
     const ownerId = opts?.ownerId;
     const existing = message.taskId ? this.tasks.get(message.taskId) : undefined;
-    if (existing && opts?.ownerId && this.owners.get(existing.id) !== opts.ownerId) {
-      return { error: 'terminal-task' };
-    }
     if (existing) {
       // The single ownership check. This used to sit behind an earlier
       // `owners.get(id) !== ownerId` branch that answered 'terminal-task', which
@@ -554,6 +553,10 @@ export class A2ATaskManager {
       return null;
     }
     task.status = { state, message, timestamp: new Date().toISOString() };
+    // A terminal transition is the cleanup point for the dispatch controller:
+    // the fetch is finished (or will observe the terminal state and drop its
+    // result), so retaining it would leak one entry per dispatched task.
+    if (isTerminal(state)) this.controllers.delete(id);
     if (message) task.history.push(message);
     persistTask(task);
     this.emit(task);
@@ -580,12 +583,17 @@ export class A2ATaskManager {
    * completion after the client had been told the task was canceled, burning
    * quota for a result nobody would ever read.
    */
-  cancelTask(id: string): { task?: Task; error?: 'not-found' | 'not-cancelable' } {
+  cancelTask(id: string, ownerId?: OwnerId): { task?: Task; error?: 'not-found' | 'not-cancelable' } {
     const task = this.tasks.get(id);
     if (!task) return { error: 'not-found' };
-    if (ownerId && this.owners.get(id) !== ownerId) return { error: 'not-found' };
+    // Canonical ownership check (same predicate authorize() uses). A supplied
+    // owner that does not own the task gets 'not-found', never a hint the task
+    // exists. Omitting ownerId is the in-process path and skips the check, as
+    // before; the remote surface always supplies it via cancelOwnedTask.
+    if (ownerId && !this.isTaskOwnedBy(id, ownerId)) return { error: 'not-found' };
     if (isTerminal(task.status.state)) return { error: 'not-cancelable' };
     this.controllers.get(id)?.abort();
+    this.controllers.delete(id);
     task.status = {
       state: 'canceled',
       message: textMessage('agent', 'Task canceled by client request', { taskId: id }),
@@ -603,6 +611,22 @@ export class A2ATaskManager {
   // -------------------------------------------------------------------------
   // In-flight dispatch registry (cancellation)
   // -------------------------------------------------------------------------
+
+  /**
+   * Create and register the AbortController for a task's downstream dispatch.
+   * The caller drives the fetch with the returned signal; cancelTask aborts it
+   * (and abortDispatch aborts the same controller via the inflight registry).
+   * A second registration for the same task aborts the first so interleaved
+   * dispatches cannot race. The entry is removed on cancel (cancelTask), on
+   * any terminal status transition (setStatus), and on eviction — i.e. on
+   * finish, not retained for the life of the process.
+   */
+  registerController(id: string): AbortController {
+    this.controllers.get(id)?.abort(new Error('superseded by a newer dispatch'));
+    const controller = new AbortController();
+    this.controllers.set(id, controller);
+    return controller;
+  }
 
   /**
    * Register the AbortController for a task's downstream dispatch. A second
@@ -691,6 +715,7 @@ export class A2ATaskManager {
       this.listeners.delete(id);
       this.owners.delete(id);
       this.inflight.delete(id);
+      this.controllers.delete(id);
       const set = this.contexts.get(task.contextId);
       if (set) {
         set.delete(id);

@@ -23,8 +23,8 @@ import { parseCompressionHeader, compressionControlEnabled } from '../services/c
 
 const GeminiPartSchema = z.union([
   z.object({ text: z.string(), thought: z.boolean().optional() }),
-  z.object({ functionCall: z.object({ name: z.string(), args: z.record(z.unknown()) }) }),
-  z.object({ functionResponse: z.object({ name: z.string(), response: z.record(z.unknown()) }) }),
+  z.object({ functionCall: z.object({ name: z.string(), args: z.record(z.string(), z.unknown()) }) }),
+  z.object({ functionResponse: z.object({ name: z.string(), response: z.record(z.string(), z.unknown()) }) }),
   z.object({ inlineData: z.object({ mimeType: z.string(), data: z.string() }) }),
 ]);
 
@@ -36,7 +36,7 @@ const GeminiContentSchema = z.object({
 const GeminiToolDeclarationSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
-  parameters: z.record(z.unknown()).optional(),
+  parameters: z.record(z.string(), z.unknown()).optional(),
 });
 
 const GeminiGenerateContentRequestSchema = z.object({
@@ -59,7 +59,7 @@ const GeminiGenerateContentRequestSchema = z.object({
     stopSequences: z.array(z.string()).optional(),
     candidateCount: z.number().int().positive().optional(),
     responseMimeType: z.string().optional(),
-    responseSchema: z.record(z.unknown()).optional(),
+    responseSchema: z.record(z.string(), z.unknown()).optional(),
     thinkingConfig: z.object({ thinkingBudget: z.number().int().optional() }).optional(),
   }).optional(),
   safetySettings: z.array(z.object({
@@ -101,7 +101,7 @@ async function handleGenerateContent(
     const parsed = GeminiGenerateContentRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new ValidationError('Invalid Gemini request', {
-        errors: parsed.error.errors,
+        errors: parsed.error.issues,
       });
     }
 
@@ -251,11 +251,6 @@ async function handleGenerateContent(
     return convertUnifiedResponseToGemini(response);
 }
 
-const GeminiCountTokensRequestSchema = z.union([
-  z.object({ generateContentRequest: GeminiGenerateContentRequestSchema }),
-  GeminiGenerateContentRequestSchema,
-]);
-
 async function handleCountTokens(
   request: any,
   opts: { model: string },
@@ -263,7 +258,7 @@ async function handleCountTokens(
   const parsed = GeminiCountTokensRequestSchema.safeParse(request.body);
   if (!parsed.success) {
     throw new ValidationError('Invalid Gemini countTokens request', {
-      errors: parsed.error.errors,
+      errors: parsed.error.issues,
     });
   }
 

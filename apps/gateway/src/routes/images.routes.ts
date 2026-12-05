@@ -26,7 +26,7 @@ export async function imagesRoutes(server: FastifyInstance): Promise<void> {
   server.post('/images/generations', async (request, reply) => {
     const parsed = ImageRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;

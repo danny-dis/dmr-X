@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 // This harness deliberately never imports product DB code: its fatal listeners
@@ -11,9 +12,12 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const fixture = fileURLToPath(new URL('./fixtures/db-fatal-child.mjs', import.meta.url));
 const node = process.env.DMRX_NODE_PATH ?? 'C:/Program Files/nodejs/node.exe';
-const bun = process.env.DMRX_BUN_PATH;
-assert.ok(bun, 'Pinned DMRX_BUN_PATH is required');
-assert.ok(process.env.TMPDIR, 'Owned scratch TMPDIR is required');
+// Mirror tests/unit/mcp-startup-discovery.test.ts: pinned env wins, then the
+// test runner's own Bun executable, then PATH lookup. Requiring an env pin
+// made the native suite fail under a plain `bun test` invocation.
+const bun: string = process.env.DMRX_TEST_BUN ?? process.env.DMRX_BUN_PATH
+  ?? (/bun(?:\.exe)?$/i.test(process.execPath) ? process.execPath : 'bun');
+const scratchRoot = process.env.TMPDIR ?? tmpdir();
 const evidence = process.env.DMRX_FATAL_EVIDENCE_DIR;
 const secretSentinel = 'FATAL_FIXTURE_PRIVATE_CREDENTIAL_DO_NOT_LOG';
 
@@ -32,7 +36,7 @@ function saveEvidence(label: string, value: unknown) {
 }
 
 async function child(runtime: 'node' | 'bun', mode: string): Promise<ChildResult> {
-  const directory = mkdtempSync(join(process.env.TMPDIR!, 'db-fatal-'));
+  const directory = mkdtempSync(join(scratchRoot, 'db-fatal-'));
   const executable = runtime === 'node' ? node : bun!;
   const entry = resolve(root, runtime === 'node' ? 'packages/db/dist/client.js' : 'packages/db/src/client.ts');
   const env: Record<string, string> = {};

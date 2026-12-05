@@ -263,8 +263,9 @@ export function AgentForm({
             name="allowedTools"
             render={({ field }) => (
               <Field>
-                <FieldLabel>Allowed tools</FieldLabel>
+                <FieldLabel htmlFor="allowedTools">Allowed tools</FieldLabel>
                 <MultiSelect
+                  id="allowedTools"
                   options={toolOptions}
                   value={field.value}
                   onChange={field.onChange}

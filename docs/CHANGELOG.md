@@ -2,6 +2,27 @@
 
 > **Counts current as of v0.5.20:** the gateway registers **57+ provider adapters** (older entries referencing "18 adapters" reflect earlier releases) and ships **45 SQL migrations**. The full provider catalog lives in `docs/AI_PROVIDER_REFERENCE.md`.
 
+## v0.5.22 — Consolidation & Green CI (2026-12-05)
+
+### Fixed
+- Consolidate all branches, worktrees and stashes into a single `main` tree; remove merged duplicate code (A2A declarations, duplicate routes/exports and migration numbering) while preserving every feature.
+- Honor godmode wrap caller deadlines on every attempt instead of a fixed attempt timeout that overrode the shared deadline.
+- Retention: provider failures after completed tool steps now produce a runtime-owned interrupted receipt (no evidence loss); receptionist receipts unchanged.
+- Bind session-share grants to the session incarnation so stale grants fail closed after delete/recreate or ownership change.
+- Correct the 24-hour rate-limit hit prune window (numeric-separator typo made it ~10 days).
+- Restore the provider runtime ownership serializer dropped in a merge; discovery failures no longer demote serving providers, and discovery uses the runtime-selected (OAuth) credential.
+- Anthropic streaming now walks the planned fallback chain, commits one envelope from the surviving attempt, sanitizes error detail, and aborts upstream on disconnect.
+- MCP tool refresh retains existing discovery on fetch failure; SSE sessions clean up on request/socket close.
+- Cross-owner A2A continuations answer `TASK_NOT_FOUND` exactly like missing tasks; restore A2A dispatch controller registration and cancel ownership threading.
+
+### Security
+- Migrate Zod 3 consumers to Zod 4.6.7 (patched range for the constrained-collection memory advisory); update react-router and vite; `bun audit --audit-level=high` clean.
+- Redact hardcoded API-key literals from salvaged stash scripts to environment lookups.
+
+### Verification and releases
+- Full unit, native Bun, MCP-isolated and UI suites green; lint, typecheck, build, catalog-sync and Python release-preflight tests green.
+- Bound Vitest workers per project for stable full-suite runs on all platforms.
+
 ## v0.5.21 — Release Stability and Compatibility (2026-10-13)
 
 ### Fixed

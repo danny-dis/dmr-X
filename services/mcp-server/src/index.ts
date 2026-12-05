@@ -702,16 +702,14 @@ async function startSSE(config: DMRXMcpServerConfig): Promise<void> {
 
       sessions.set(sessionId, { server, transport });
       sessionBindings.set(sessionId, binding);
-      touchSession(sessionId, () => {
-        // Close transport AND server on cleanup to free memory and sockets.
-        const s = sessions.get(sessionId);
-        if (s) void closeHttpSessionResources(s);
-        sessions.delete(sessionId);
-        sessionBindings.delete(sessionId);
-        unregisterActiveSession(sessionId);
-      });
-
-      transport.onclose = () => {
+      // Idempotent cleanup shared by every close signal. Bun may not emit
+      // response 'close' promptly for an aborted SSE stream, so request and
+      // socket close are listened to as well.
+      let sessionCleanedUp = false;
+      const cleanupSession = () => {
+        if (sessionCleanedUp) return;
+        sessionCleanedUp = true;
+        req.socket?.off('close', cleanupSession);
         removeSession(sessionId);
         const s = sessions.get(sessionId);
         if (s) void closeHttpSessionResources(s);
@@ -719,15 +717,12 @@ async function startSSE(config: DMRXMcpServerConfig): Promise<void> {
         sessionBindings.delete(sessionId);
         unregisterActiveSession(sessionId);
       };
+      touchSession(sessionId, cleanupSession);
 
-      res.on('close', () => {
-        removeSession(sessionId);
-        const s = sessions.get(sessionId);
-        if (s) void closeHttpSessionResources(s);
-        sessions.delete(sessionId);
-        sessionBindings.delete(sessionId);
-        unregisterActiveSession(sessionId);
-      });
+      transport.onclose = cleanupSession;
+      res.on('close', cleanupSession);
+      req.on('close', cleanupSession);
+      req.socket?.on('close', cleanupSession);
 
       registerActiveSession(sessionId, { id: sessionId, server, transport: transport as unknown as ActiveSession['transport'] });
 

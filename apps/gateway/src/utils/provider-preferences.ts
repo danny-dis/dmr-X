@@ -60,7 +60,7 @@ export function parseProviderPreferencesHeader(
 
   const result = ProviderPreferencesSchema.safeParse(parsed);
   if (!result.success) {
-    throw new ValidationError('Invalid X-Provider-Preferences header', { errors: result.error.errors });
+    throw new ValidationError('Invalid X-Provider-Preferences header', { errors: result.error.issues });
   }
   return result.data;
 }

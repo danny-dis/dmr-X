@@ -1967,7 +1967,7 @@ export async function toolsRoutes(server: FastifyInstance): Promise<void> {
   server.post('/tools/execute', async (request, reply) => {
     const parsed = ToolExecuteRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;
@@ -2145,7 +2145,7 @@ export async function toolsRoutes(server: FastifyInstance): Promise<void> {
   server.post('/tools/loop', async (request, reply) => {
     const parsed = ToolLoopRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;

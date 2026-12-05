@@ -16,7 +16,7 @@ import { executeToolCall } from './tools.routes.js';
 
 const WorkflowStepSchema = z.object({
   tool: z.string().min(1).max(256),
-  input: z.record(z.unknown()).optional(),
+  input: z.record(z.string(), z.unknown()).optional(),
   dependsOn: z.array(z.string()).optional(),
 });
 
@@ -31,7 +31,7 @@ export function registerWorkflowRoutes(server: FastifyInstance): void {
   server.post('/workflows', async (request, reply) => {
     const parsed = RunWorkflowSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid workflow request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid workflow request', { errors: parsed.error.issues });
     }
 
     const { name, steps, parallel } = parsed.data;

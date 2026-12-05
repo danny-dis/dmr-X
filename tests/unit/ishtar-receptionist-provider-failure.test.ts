@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createInitialState } from '../../packages/utils/src/conversation-state.js';
 import { runAgentChatLoop } from '../../apps/gateway/src/routes/agent-chat-loop.js';
 const boundary = vi.hoisted(() => ({ execute: vi.fn(), evaluation: vi.fn() }));
-vi.mock('@dmr-x/core', () => ({ ProviderUnavailableError: class extends Error {} }));
+vi.mock('@dmr-x/core', () => ({ ProviderUnavailableError: class extends Error {}, FallbackDeadlineExceededError: class extends Error {} }));
 vi.mock('@dmr-x/router', () => ({ isMetaModel: () => false,
  isInferenceSettlementError: (e: any) => e?.code === 'SETTLEMENT',
  isTrustedExternalAccounting: () => false, markTrustedExternalAccounting: (r: any) => r }));
@@ -113,9 +113,19 @@ describe('Receptionist recorded actions survive a failed provider follow-up', ()
   const route=vi.fn().mockResolvedValueOnce(toolTurn).mockRejectedValue(error);
   await expect(runAgentChatLoop(args(route))).rejects.toBe(error);
  });
- it('leaves ordinary agent error semantics unchanged', async () => {
+ it('retains completed work for an ordinary agent without a receptionist receipt', async () => {
   const error=new Error('All providers failed'); const route=vi.fn().mockResolvedValueOnce(toolTurn).mockRejectedValue(error);
-  await expect(runAgentChatLoop(args(route,false,'ordinary-agent'))).rejects.toBe(error);
+  const a=args(route,false,'ordinary-agent'); const result=await runAgentChatLoop(a);
+  expect(a.conversation.status).toBe('interrupted');
+  expect(result.lastResponseText).toContain('model/provider request failed after completed work');
+  expect(result.lastResponseText).toContain('Pending calls were not executed by the failed model turn');
+  expect(result.lastResponseText).not.toContain('[dmr-x Receptionist]');
+  expect(result.lastResponseText).not.toContain('job_decompose: recorded');
+  expect(result.allSteps).toHaveLength(1); expect(result.stepsCompleted).toBe(1);
+  expect(result.allSteps[0].tool_results[0].result).toEqual({ jobId: 'job-proof', taskCount: 2 });
+  expect(result.totalTokensUsed).toBe(8); expect(result.totalCost).toBe(0.01);
+  expect(route).toHaveBeenCalledTimes(2); expect(boundary.execute).toHaveBeenCalledTimes(1);
+  expect(a.runtime.evaluateExecution.mock.calls[0][1]).toMatchObject({ status: 'error', error: 'provider_failure' });
  });
  it('does not manufacture prior actions when the first provider call fails', async () => {
   const error=new Error('All providers failed'); const route=vi.fn().mockRejectedValue(error);

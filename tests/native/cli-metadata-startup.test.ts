@@ -5,6 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Mirror tests/unit/mcp-startup-discovery.test.ts: pinned env wins, then the
+// test runner's own Bun executable, then PATH lookup.
+const bun: string = process.env.DMRX_TEST_BUN ?? process.env.DMRX_BUN_PATH
+  ?? (/bun(?:\.exe)?$/i.test(process.execPath) ? process.execPath : 'bun');
 const manifest = JSON.parse(readFileSync(new URL('../../packages/cli/package.json', import.meta.url), 'utf8')) as { version: string };
 const preload = fileURLToPath(new URL('./fixtures/cli-command-load-canary.ts', import.meta.url));
 const directories: string[] = [];
@@ -31,7 +35,7 @@ function invoke(kind: string, argv: string[]) {
   });
   const entry = fileURLToPath(new URL(`../../packages/cli/${kind}`, import.meta.url));
   const started = performance.now();
-  const result = spawnSync(process.execPath, ['--no-env-file', '--preload', preload, entry, ...argv], {
+  const result = spawnSync(bun, ['--no-env-file', '--preload', preload, entry, ...argv], {
     cwd: directory, env, encoding: 'utf8', timeout: 20_000, windowsHide: true,
   });
   console.log(JSON.stringify({ kind, argv, durationMs: performance.now() - started, status: result.status,

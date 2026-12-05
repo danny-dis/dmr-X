@@ -1,4 +1,5 @@
-﻿import { ValidationError, ProviderUnavailableError, type UnifiedRequest } from '@dmr-x/core';
+import { ValidationError, ProviderError, ProviderUnavailableError, type UnifiedRequest } from '@dmr-x/core';
+import { getDb } from '@dmr-x/db';
 import type { RateLimitService, QuotaService } from '@dmr-x/quota';
 import { getMetaModel, assertValidOutput, validateOutputContract, type Router } from '@dmr-x/router';
 import { generateRequestId, logger } from '@dmr-x/utils';
@@ -107,7 +108,17 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
   // factory always supplies prepare: this is not an optional server hook.
   const prepareStreamRequest = createGatewayAdapterExecutor(
     (providerId) => (server as any).getAdapter(providerId),
-    (providerId, modelId) => createModelOutputLimitResolver(getDb())(providerId, modelId),
+    (providerId, modelId) => {
+      try {
+        return createModelOutputLimitResolver(getDb())(providerId, modelId);
+      } catch (err) {
+        // DB handle unavailable (e.g. routes registered without initDb in
+        // tests): treat the limit as unknown rather than failing the stream.
+        // Catalog-present invalid metadata still throws from prepare() below.
+        if ((err as Error)?.message?.includes('Database not initialized')) return undefined;
+        throw err;
+      }
+    },
   ).prepare!;
   const godmodeOnly = options.godmodeOnly === true;
   const schema = godmodeOnly ? ChatRequestSchema.extend({
@@ -119,7 +130,7 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
   const handler: RouteHandlerMethod = async (request, reply) => {
     const parsed = schema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;

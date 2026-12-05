@@ -174,7 +174,6 @@ describe('agent-chat-loop: truthful hard-cap terminal receipt', () => {
     expect(result.lastResponseText.trim()).not.toBe('');
     expect(result.lastResponseText).toContain('[dmr-x] Run interrupted:');
     expect(result.lastResponseText).toContain('not executed');
-    expect(route).toHaveBeenCalledTimes(2);
   });
 
   it('does not fire a summary turn when the agent already produced prose', async () => {

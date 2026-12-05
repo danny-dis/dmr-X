@@ -37,7 +37,7 @@ const AddMessageSchema = z.object({
   cost: z.number().optional().default(0),
   latencyMs: z.number().optional().default(0),
   routingDecision: z.string().optional(),
-  metadata: z.record(z.unknown()).optional().default({}),
+  metadata: z.record(z.string(), z.unknown()).optional().default({}),
   events: z.array(z.object({ name: z.string(), data: z.unknown() })).optional(),
 });
 
@@ -64,7 +64,7 @@ const BatchMessageItemSchema = z.object({
   cost: z.number().optional().default(0),
   latencyMs: z.number().optional().default(0),
   routingDecision: z.string().optional(),
-  metadata: z.record(z.unknown()).optional().default({}),
+  metadata: z.record(z.string(), z.unknown()).optional().default({}),
   events: z.array(z.object({ name: z.string(), data: z.unknown() })).optional(),
 });
 
@@ -166,7 +166,7 @@ export default async function conversationRoutes(server: FastifyInstance) {
     const parsed = ListConversationsQuerySchema.safeParse(request.query);
     if (!parsed.success) {
       reply.status(400);
-      return { error: { message: 'Invalid query', type: 'validation', code: 'invalid_query', details: parsed.error.errors } };
+      return { error: { message: 'Invalid query', type: 'validation', code: 'invalid_query', details: parsed.error.issues } };
     }
     const query = parsed.data;
     const tenantId = tenantIdFor(request);
@@ -270,7 +270,7 @@ export default async function conversationRoutes(server: FastifyInstance) {
     const parsed = CreateConversationSchema.safeParse(request.body);
     if (!parsed.success) {
       reply.status(400);
-      return { error: { message: 'Invalid request', type: 'validation', code: 'invalid_conversation', details: parsed.error.errors } };
+      return { error: { message: 'Invalid request', type: 'validation', code: 'invalid_conversation', details: parsed.error.issues } };
     }
     const body = parsed.data;
     const tenantId = tenantIdFor(request);
@@ -294,7 +294,7 @@ export default async function conversationRoutes(server: FastifyInstance) {
     const parsed = UpdateConversationSchema.safeParse(request.body);
     if (!parsed.success) {
       reply.status(400);
-      return { error: { message: 'Invalid request', type: 'validation', code: 'invalid_update', details: parsed.error.errors } };
+      return { error: { message: 'Invalid request', type: 'validation', code: 'invalid_update', details: parsed.error.issues } };
     }
     const body = parsed.data;
     const tenantId = tenantIdFor(request);
@@ -338,7 +338,7 @@ export default async function conversationRoutes(server: FastifyInstance) {
     const parsed = AddMessageSchema.safeParse(request.body);
     if (!parsed.success) {
       reply.status(400);
-      return { error: { message: 'Invalid request', type: 'validation', code: 'invalid_message', details: parsed.error.errors } };
+      return { error: { message: 'Invalid request', type: 'validation', code: 'invalid_message', details: parsed.error.issues } };
     }
     const body = parsed.data;
     const tenantId = tenantIdFor(request);
@@ -401,7 +401,7 @@ export default async function conversationRoutes(server: FastifyInstance) {
     const parsed = BatchAddMessagesSchema.safeParse(request.body);
     if (!parsed.success) {
       reply.status(400);
-      return { error: { message: 'Invalid request', type: 'validation', code: 'invalid_batch', details: parsed.error.errors } };
+      return { error: { message: 'Invalid request', type: 'validation', code: 'invalid_batch', details: parsed.error.issues } };
     }
     const { messages } = parsed.data;
 

@@ -60,8 +60,7 @@ function add(id:string,cap:number|null,remaining=50000):ProviderModel{
 }
 function request(cap?:number):UnifiedRequest{return {modality:'llm',model:'auto-smart',stream:false,...(cap===undefined?{}:{max_tokens:cap}),messages:[{role:'user',content:'owned'}],metadata:{tenant:{id:tenant},freeTierStrategy:'free_only'}};}
 function route(models:ProviderModel[]){const health=vi.fn();const router=new Router({quotaService:quota,enableDecomposition:false,epsilon:0,freeTierStrategy:'free_only',onProviderFailure:health});router.setCandidates(models);router.setAdapterExecutor(createGatewayAdapterExecutor(()=>adapter,createModelOutputLimitResolver(db.db)));return {router,health};}
-it.each([[8192,undefined,4096],[257,undefined,257],[8192,128,128],[257,128,128],[null,128,128]] as const)
- ('real admission covers worst physically allowed output for model=%s caller=%s',async(cap,caller,expected)=>{
+it.each([[8192,undefined,4096],[257,undefined,257],[8192,128,128],[257,128,128],[null,128,128]] as const)('real admission covers worst physically allowed output for model=%s caller=%s',async(cap,caller,expected)=>{
   const id=`single-${cap}-${caller}`,m=add(id,cap,5000);const reserve=vi.spyOn(quota,'reserveForDispatch');const settle=vi.spyOn(quota,'commitDispatch');
   const input=request(caller);const {router}=route([m]);const response=await router.route(input,{path:'/v1/chat/completions'});
   const reservations=await Promise.all(reserve.mock.results.map(r=>r.value));const dim=reservations[0]!.reservation!.dimensions[0]!;
@@ -73,8 +72,7 @@ it.each([[8192,undefined,4096],[257,undefined,257],[8192,128,128],[257,128,128],
 it('rejects insufficient remaining capacity before any HTTP without a health penalty',async()=>{
  const {router,health}=route([add('too-low',8192,500)]);await expect(router.route(request(),{path:'/v1/chat/completions'})).rejects.toThrow();expect(payloads).toEqual([]);expect(health).toHaveBeenCalledTimes(0);
 });
-it.each([[8192,257,undefined],[257,8192,undefined],[8192,257,32000],[257,8192,32000],[null,257,32000],[257,null,32000]] as const)
- ('fresh caller budget for real HTTP fallback %s -> %s caller=%s',async(a,b,caller)=>{
+it.each([[8192,257,undefined],[257,8192,undefined],[8192,257,32000],[257,8192,32000],[null,257,32000],[257,null,32000]] as const)('fresh caller budget for real HTTP fallback %s -> %s caller=%s',async(a,b,caller)=>{
   const prefix=`fallback-${a}-${b}-${caller}`,aId=prefix+'a',bId=prefix+'b';fail.add(aId);
   const {router}=route([{...add(aId,a),qualityScore:.99},{...add(bId,b),qualityScore:.5}]);
   const begin=vi.spyOn(quota,'beginInferenceAttempt');const release=vi.spyOn(quota,'releaseDispatch'),settle=vi.spyOn(quota,'commitDispatch');

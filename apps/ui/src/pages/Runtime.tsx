@@ -169,7 +169,7 @@ export function RuntimePage() {
           )}
         </DataState>
         <StatTile
-          label="Active Tasks"
+          label="Task executions"
           value="Unavailable"
           icon={<Zap className="size-3.5" />}
           tone="default"

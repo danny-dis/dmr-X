@@ -883,7 +883,11 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
   // of the route catch, which lacks this run's accumulated evidence.
   const retainReceptionistProviderFailure = (error: unknown): boolean => {
     if (isInferenceSettlementError(error)) return false;
-    if (agentDefinition?.name !== '__receptionist' || !buildReceptionistReceipt(allSteps)) return false;
+    const isReceptionist = agentDefinition?.name === '__receptionist';
+    if (isReceptionist && !buildReceptionistReceipt(allSteps)) return false;
+    // Any run with completed tool steps retains evidence on a later provider
+    // failure instead of throwing it away at the route catch.
+    if (!isReceptionist && allSteps.length === 0) return false;
     providerFailure = true;
     commitConversationState(conversation, messages, 'interrupted');
     logger.warn({ requestId, resolvedConversationId }, 'receptionist_provider_followup_failed_with_recorded_actions');
@@ -1656,6 +1660,12 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
       : receptionistReceipt.content;
     messages.push({ role: 'assistant', content: lastResponseText });
     commitConversationState(conversation, messages, receptionistReceipt.failed || conversation.status === 'interrupted' ? 'interrupted' : 'completed');
+    if (stream) onStreamEvent('final_summary', { resolvedConversationId, content: lastResponseText, runtimeOwned: true });
+  }
+
+  if (providerFailure && !receptionistReceipt && !stepLimitedWithPendingTools) {
+    lastResponseText = '[dmr-x] Run interrupted: a model/provider request failed after completed work. Pending calls were not executed by the failed model turn; earlier output and tool results remain in all_steps; failed calls are not proof of completed work.';
+    commitConversationState(conversation, messages, 'interrupted');
     if (stream) onStreamEvent('final_summary', { resolvedConversationId, content: lastResponseText, runtimeOwned: true });
   }
 

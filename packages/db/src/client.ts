@@ -389,8 +389,10 @@ function createMigrationCompat(raw: BunDatabase): MigrationCompatDb {
       return {
         bind(p: unknown[]) { params = p; },
         step() {
+          // sql.js semantics: step() does not free the statement; callers
+          // may bind/step repeatedly and release via free(). Finalizing
+          // here breaks statement reuse (e.g. migratePlaintextApiKeys).
           stmt.run(...params);
-          tryFinalizeStatement(stmt);
         },
         free() {
           tryFinalizeStatement(stmt);
@@ -440,7 +442,6 @@ async function migratePlaintextApiKeys(dbWrapper: MigrationCompatDb): Promise<vo
           config.apiKey = encrypt!(config.apiKey);
           stmt.bind([JSON.stringify(config), id]);
           stmt.step();
-          stmt.free();
           log.info(`Migrated plaintext API key for provider "${id}" to encrypted`);
         }
       }

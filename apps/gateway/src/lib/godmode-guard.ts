@@ -431,10 +431,6 @@ export async function wrapViaGodmode(
         temperature,
         max_tokens: maxTokens,
         top_p: topP,
-        // Keep the wrap deadline below the gateway's own requestTimeout so a
-        // slow model yields a fallthrough to the next candidate instead of a
-        // socket the client already gave up on.
-        timeoutMs: wrapAttemptTimeoutMs(),
         ...(tools !== undefined ? { tools } : {}),
         ...(tool_choice !== undefined ? { tool_choice } : {}),
       });

@@ -65,7 +65,7 @@ export async function rerankRoutes(server: FastifyInstance): Promise<void> {
   server.post('/rerank', async (request, reply) => {
     const parsed = RerankRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const body = parsed.data;
 

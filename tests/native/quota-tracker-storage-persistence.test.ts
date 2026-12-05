@@ -1,10 +1,10 @@
 import { afterAll, expect, mock, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-if (!process.env.TMPDIR) throw new Error('Hermes scratch TMPDIR is required');
-const directory = mkdtempSync(join(process.env.TMPDIR, 'quota-storage-'));
+const directory = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'quota-storage-'));
 const databasePath = join(directory, 'fixture.sqlite');
 let db = new Database(databasePath);
 mock.module('@dmr-x/db', () => ({ getDb: () => db }));

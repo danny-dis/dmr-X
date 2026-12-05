@@ -1,4 +1,4 @@
-﻿import { ValidationError, ProviderUnavailableError } from '@dmr-x/core';
+import { ValidationError, ProviderUnavailableError } from '@dmr-x/core';
 import type { Router } from '@dmr-x/router';
 import { generateRequestId, logger } from '@dmr-x/utils';
 import type { FastifyInstance, RouteHandlerMethod } from 'fastify';
@@ -46,7 +46,7 @@ export const AnthropicContentBlockSchema = z.union([
     type: z.literal('tool_use'),
     id: z.string(),
     name: z.string(),
-    input: z.record(z.unknown()),
+    input: z.record(z.string(), z.unknown()),
     cache_control: CacheControlSchema.optional(),
   }),
   z.object({
@@ -87,7 +87,7 @@ const AnthropicMessageSchema = z.object({
 const AnthropicToolSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
-  input_schema: z.record(z.unknown()),
+  input_schema: z.record(z.string(), z.unknown()),
 });
 
 export const AnthropicMessagesRequestSchema = z.object({
@@ -174,7 +174,7 @@ export async function anthropicRoutes(server: FastifyInstance, options: import('
     const parsed = schema.safeParse(request.body);
     if (!parsed.success) {
       throw new ValidationError('Invalid Anthropic request', {
-        errors: parsed.error.errors,
+        errors: parsed.error.issues,
       });
     }
 
@@ -467,73 +467,61 @@ export async function anthropicRoutes(server: FastifyInstance, options: import('
           reply.raw.end();
           return reply;
         }
+        const candidates = [
+          { providerId: plan.primary.providerId, modelId: plan.primary.modelId },
+          ...(plan.chain ?? []).map((step) => ({
+            providerId: step.provider.providerId,
+            modelId: step.provider.modelId,
+          })),
+        ];
+        upstream = streamPlannedAnthropicProviders({
+          request: unifiedRequest,
+          candidates,
+          signal: controller.signal,
+          deadline,
+          resolveAdapter: (providerId) => (server as any).getAdapter(providerId),
+        });
+        const iterator = upstream[Symbol.asyncIterator]();
+        // Pull the first committed frame before sending headers or opening the
+        // Anthropic envelope: pre-output failures (thrown error, error chunk,
+        // EOF, missing adapter, metadata-only failure) retry the planned
+        // fallback inside the helper, so the surviving candidate's model is
+        // the one that opens the message. Once a frame commits, the helper
+        // never falls back again and surfaces failures as throws, which skip
+        // the serializer's graceful-close success path.
+        const first = await iterator.next();
+        if (first.done) throw new Error('Anthropic planned providers failed');
         reply.raw.writeHead(200, {
           'Content-Type': 'text/event-stream',
           'Cache-Control': 'no-cache',
           Connection: 'keep-alive',
         });
-
-        const adapter = (server as any).getAdapter(plan.primary.providerId);
-        if (adapter) {
-          // CRIT-5: AbortController wired to client disconnect â€” see
-          // chat.routes.ts for the full rationale. The Anthropic adapter
-          // forwards this signal to both the fetch and the body reader.
-          const controller = new AbortController();
-          const onClientClose = () => controller.abort();
-          request.raw.on('close', onClientClose);
-
-          try {
-            const routedRequest = { ...unifiedRequest, model: plan.primary.modelId };
-            const stream = adapter.executeStream(routedRequest, { signal: controller.signal });
-            for await (const sseLine of createAnthropicSSEStream(stream, {
-              model: plan.primary.modelId,
-              requestId,
-            })) {
-              if (controller.signal.aborted) break;
-              // Backpressure: pause writing if the response buffer is full.
-              if (!reply.raw.write(sseLine)) {
-                await new Promise<void>((resolve) => {
-                  const onDrain = () => { reply.raw.off('close', onClose); reply.raw.off('error', onError); resolve(); };
-                  const onClose = () => { reply.raw.off('drain', onDrain); reply.raw.off('error', onError); resolve(); };
-                  const onError = () => { reply.raw.off('drain', onDrain); reply.raw.off('close', onClose); resolve(); };
-                  reply.raw.once('drain', onDrain);
-                  reply.raw.once('close', onClose);
-                  reply.raw.once('error', onError);
-                });
-              }
-            }
-          } catch (streamError) {
-            if (controller.signal.aborted) {
-              logger.debug({ requestId }, 'Anthropic stream aborted by client disconnect');
-            } else {
-              logger.error({ err: streamError, requestId }, 'Anthropic streaming error');
-              const streamErrorMsg = JSON.stringify({ type: 'error', error: { type: 'stream_error', message: 'Stream failed' } });
-              if (!reply.raw.write(`event: error\ndata: ${streamErrorMsg}\n\n`)) {
-                await new Promise<void>((resolve) => {
-                  const onDrain = () => { reply.raw.off('close', onClose); reply.raw.off('error', onError); resolve(); };
-                  const onClose = () => { reply.raw.off('drain', onDrain); reply.raw.off('error', onError); resolve(); };
-                  const onError = () => { reply.raw.off('drain', onDrain); reply.raw.off('close', onClose); resolve(); };
-                  reply.raw.once('drain', onDrain);
-                  reply.raw.once('close', onClose);
-                  reply.raw.once('error', onError);
-                });
-              }
-            }
-          } finally {
-            request.raw.off('close', onClientClose);
+        const frames = (async function* () {
+          yield first.value;
+          while (true) {
+            const next = await iterator.next();
+            if (next.done) return;
+            yield next.value;
           }
-        } else {
-          reply.raw.write(`event: error\ndata: ${JSON.stringify({
-            type: 'error',
-            error: { type: 'routing_error', message: 'No adapter available for provider' },
-          })}\n\n`);
+        })();
+        const chunks = (async function* () {
+          for await (const frame of frames) yield frame.chunk;
+        })();
+        for await (const sseLine of createAnthropicSSEStream(chunks, {
+          model: first.value.modelId,
+          requestId,
+        })) {
+          await writeStreamingFrame(reply.raw, sseLine, deadline, controller.signal);
         }
         reply.raw.end();
         return reply;
       } catch (error) {
-        if (!controller.signal.aborted && !reply.raw.destroyed && !reply.raw.writableEnded) {
-          logger.error({ err: error, requestId }, 'Anthropic streaming error');
-          if (!reply.raw.headersSent) reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+        if (controller.signal.aborted || reply.raw.destroyed || request.raw.aborted) {
+          return reply;
+        }
+        logger.error({ err: error, requestId }, 'Anthropic streaming error');
+        if (!reply.raw.headersSent) reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+        if (!reply.raw.writableEnded) {
           const frame = `event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'stream_error', message: 'Stream failed' } })}\n\n`;
           await writeStreamingFrame(reply.raw, frame, deadline, controller.signal).catch(() => {});
           reply.raw.end();
@@ -541,9 +529,9 @@ export async function anthropicRoutes(server: FastifyInstance, options: import('
         return reply;
       } finally {
         controller.abort();
-        await upstream?.return(undefined);
         reply.raw.off('close', onDisconnect);
         request.raw.off('aborted', onDisconnect);
+        try { await upstream?.return(undefined); } catch { /* cleanup must not mask the response path */ }
       }
     }
 

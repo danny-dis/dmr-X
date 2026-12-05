@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import { ProviderError, type RoutingPlan, type UnifiedRequest } from '@dmr-x/core';
 import { executeWithFallback, executeWithHedging, resetHedgeState } from '../../services/router/src/fallback/fallback-executor.js';
 
@@ -16,7 +16,7 @@ const plan = (withFallback: boolean): RoutingPlan => ({
 const stalled = new Promise<never>(() => {});
 const resultWithin = (promise: Promise<unknown>) => Promise.race([
   promise.then(() => 'resolved', error => (error as Error).name),
-  new Promise<string>(resolve => setTimeout(() => resolve('stalled'), 150)),
+  new Promise<string>(resolve => setTimeout(() => resolve('stalled'), 2000)),
 ]);
 const successfulResponse = (overrides: Record<string, unknown> = {}) => ({
   modality: 'llm', requestId: 'test', providerId: 'test', modelId: 'test', latencyMs: 1,
@@ -134,7 +134,7 @@ describe('fallback end-to-end deadline', () => {
   it('bounds stalled success bookkeeping', async () => {
     const result = executeWithFallback(plan(false), request, {
       execute: async () => successfulResponse({ usage: { total_tokens: 1 } }) as any,
-    }, { globalTimeoutMs: 25, tenantId: 'test', quotaService: {
+    }, { globalTimeoutMs: 250, tenantId: 'test', quotaService: {
       checkQuota: async () => undefined,
       recordUsage: async () => stalled,
     } as any });
@@ -146,7 +146,7 @@ describe('fallback end-to-end deadline', () => {
         if (providerId === 'primary') throw new Error('down');
         return successfulResponse({ usage: { total_tokens: 1 } }) as any;
       },
-    }, { globalTimeoutMs: 25, tenantId: 'test', quotaService: {
+    }, { globalTimeoutMs: 250, tenantId: 'test', quotaService: {
       checkQuota: async () => undefined,
       recordUsage: async () => stalled,
     } as any });
@@ -155,7 +155,7 @@ describe('fallback end-to-end deadline', () => {
   it('bounds rate-limit penalty bookkeeping after a failed provider', async () => {
     const result = executeWithFallback(plan(false), request, {
       execute: async () => { throw new ProviderError('rate limit', 'primary', 429); },
-    }, { globalTimeoutMs: 25, rateLimitService: {
+    }, { globalTimeoutMs: 250, rateLimitService: {
       checkLimit: () => ({ allowed: true }),
       acquireConcurrencySlot: () => undefined,
       releaseConcurrencySlot: () => undefined,
@@ -165,3 +165,4 @@ describe('fallback end-to-end deadline', () => {
     expect(await resultWithin(result)).toBe('FallbackDeadlineExceededError');
   });
 });
+

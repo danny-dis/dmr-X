@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { getDb } from '@dmr-x/db';
 
 const MAX_ID_LENGTH = 200;
@@ -25,10 +26,52 @@ export interface SessionShareGrant {
   createdAt: string;
 }
 
+function ensureGenerationTriggers(db: any): void {
+  // A share grant is bound to one incarnation ("generation") of a session.
+  // These triggers invalidate the generation whenever the session row is
+  // deleted or its owner changes, so a recycled conversation id — even one
+  // recreated with identical timestamps, tenant, and instance — can never
+  // inherit grants from a previous incarnation, and flipping an owner away
+  // and back cannot resurrect them. Triggers live in the database, so they
+  // fire for every deletion path (store delete, expiry purge, raw SQL).
+  const tables = new Set<string>(
+    (db.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('agent_sessions', 'agent_instances')"
+    ).all() as any[]).map((row) => String(row.name)),
+  );
+  if (tables.has('agent_sessions')) {
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS trg_agent_sessions_share_generation_delete
+      AFTER DELETE ON agent_sessions
+      BEGIN
+        DELETE FROM agent_session_share_generations WHERE conversation_id = OLD.id;
+      END;
+      CREATE TRIGGER IF NOT EXISTS trg_agent_sessions_share_generation_owner_update
+      AFTER UPDATE OF tenant_id, agent_instance_id ON agent_sessions
+      WHEN OLD.tenant_id <> NEW.tenant_id OR OLD.agent_instance_id <> NEW.agent_instance_id
+      BEGIN
+        DELETE FROM agent_session_share_generations WHERE conversation_id = OLD.id;
+      END;
+    `);
+  }
+  if (tables.has('agent_sessions') && tables.has('agent_instances')) {
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS trg_agent_instances_share_generation_tenant_update
+      AFTER UPDATE OF tenant_id ON agent_instances
+      WHEN OLD.tenant_id <> NEW.tenant_id
+      BEGIN
+        DELETE FROM agent_session_share_generations
+        WHERE conversation_id IN (SELECT id FROM agent_sessions WHERE agent_instance_id = OLD.id);
+      END;
+    `);
+  }
+}
+
 function ensureSharingTable(): void {
   // This feature is intentionally additive: the runtime session schema is not
   // modified. CREATE IF NOT EXISTS lets this service work with existing DBs.
-  getDb().exec(`
+  const db = getDb();
+  db.exec(`
     CREATE TABLE IF NOT EXISTS agent_session_shares (
       conversation_id TEXT NOT NULL,
       owner_tenant_id TEXT NOT NULL,
@@ -36,11 +79,40 @@ function ensureSharingTable(): void {
       recipient_tenant_id TEXT NOT NULL,
       expires_at TEXT NOT NULL,
       created_at TEXT NOT NULL,
+      generation TEXT,
       PRIMARY KEY (conversation_id, recipient_tenant_id)
+    );
+    CREATE TABLE IF NOT EXISTS agent_session_share_generations (
+      conversation_id TEXT PRIMARY KEY,
+      generation TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_agent_session_shares_recipient
       ON agent_session_shares(recipient_tenant_id, expires_at);
   `);
+  // Migrate pre-generation tables in place. Legacy rows keep a NULL
+  // generation, which never matches a current generation below, so they
+  // fail closed instead of silently carrying over to a reused session id.
+  const shareColumns = db.prepare('PRAGMA table_info(agent_session_shares)').all() as any[];
+  if (!shareColumns.some((column) => String(column.name) === 'generation')) {
+    db.exec('ALTER TABLE agent_session_shares ADD COLUMN generation TEXT');
+  }
+  ensureGenerationTriggers(db);
+}
+
+function currentGeneration(conversationId: string): string {
+  // Mint the incarnation generation on first grant; it survives until a
+  // trigger invalidates it (session delete or owner change). The value is
+  // an unguessable token that is never exposed through the sharing API.
+  const db = getDb();
+  db.prepare(`
+    INSERT INTO agent_session_share_generations (conversation_id, generation)
+    VALUES (?, ?)
+    ON CONFLICT(conversation_id) DO NOTHING
+  `).run(conversationId, randomUUID());
+  const row = db.prepare(
+    'SELECT generation FROM agent_session_share_generations WHERE conversation_id = ?'
+  ).get(conversationId) as any;
+  return String(row.generation);
 }
 
 export function isValidSessionShareId(value: unknown): value is string {
@@ -84,17 +156,19 @@ export function createSessionShare(input: {
   const expiresAt = resolveExpiry(input.expiresAt);
   if (!recipient || !expiresAt) return null;
   ensureSharingTable();
+  const generation = currentGeneration(input.conversationId);
   const createdAt = new Date().toISOString();
   getDb().prepare(`
     INSERT INTO agent_session_shares
-      (conversation_id, owner_tenant_id, agent_instance_id, recipient_tenant_id, expires_at, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+      (conversation_id, owner_tenant_id, agent_instance_id, recipient_tenant_id, expires_at, created_at, generation)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(conversation_id, recipient_tenant_id) DO UPDATE SET
       owner_tenant_id = excluded.owner_tenant_id,
       agent_instance_id = excluded.agent_instance_id,
       expires_at = excluded.expires_at,
-      created_at = excluded.created_at
-  `).run(input.conversationId, input.ownerTenantId, input.agentInstanceId, input.recipientTenantId, expiresAt, createdAt);
+      created_at = excluded.created_at,
+      generation = excluded.generation
+  `).run(input.conversationId, input.ownerTenantId, input.agentInstanceId, input.recipientTenantId, expiresAt, createdAt, generation);
   return { recipientTenantId: input.recipientTenantId, expiresAt, createdAt };
 }
 
@@ -106,10 +180,12 @@ export function listSessionShares(input: {
   if (!sessionForOwner(input.ownerTenantId, input.agentInstanceId, input.conversationId)) return null;
   ensureSharingTable();
   const rows = getDb().prepare(`
-    SELECT recipient_tenant_id, expires_at, created_at
-    FROM agent_session_shares
-    WHERE conversation_id = ? AND owner_tenant_id = ? AND agent_instance_id = ? AND expires_at > ?
-    ORDER BY recipient_tenant_id
+    SELECT g.recipient_tenant_id, g.expires_at, g.created_at
+    FROM agent_session_shares g
+    JOIN agent_session_share_generations gen
+      ON gen.conversation_id = g.conversation_id AND gen.generation = g.generation
+    WHERE g.conversation_id = ? AND g.owner_tenant_id = ? AND g.agent_instance_id = ? AND g.expires_at > ?
+    ORDER BY g.recipient_tenant_id
   `).all(input.conversationId, input.ownerTenantId, input.agentInstanceId, new Date().toISOString()) as any[];
   return rows.map((row) => ({
     recipientTenantId: String(row.recipient_tenant_id),
@@ -152,6 +228,8 @@ export function getSharedSession(recipientTenantId: string, conversationId: stri
            s.created_at, s.updated_at, s.expires_at AS session_expires_at,
            g.owner_tenant_id, g.agent_instance_id AS granted_instance_id, g.expires_at AS grant_expires_at
     FROM agent_session_shares g
+    JOIN agent_session_share_generations gen
+      ON gen.conversation_id = g.conversation_id AND gen.generation = g.generation
     JOIN agent_sessions s ON s.id = g.conversation_id
     JOIN agent_instances i ON i.id = s.agent_instance_id
     WHERE g.conversation_id = ? AND g.recipient_tenant_id = ?

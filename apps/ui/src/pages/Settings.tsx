@@ -34,6 +34,7 @@ import { Slider } from '@/components/primitives/Slider';
 import { Switch } from '@/components/primitives/Switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/primitives/Tabs';
 import { toast } from '@/components/primitives/Toast';
+import { PIPELINE_STRATEGIES, type RoutingCombo } from '@dmr-x/core';
 import { Admin } from '@/lib/admin';
 import { useSettings, useUpdateSettings } from '@/lib/queries/settings';
 
@@ -361,7 +362,7 @@ function CombosManager({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium truncate">{c.name}</span>
-                    {isActive && <Badge variant="default" className="text-[9px] px-1.5 py-0">active</Badge>}
+                    {isActive && <Badge tone="primary" className="text-[9px] px-1.5 py-0">active</Badge>}
                   </div>
                   <p className="text-[10px] text-fg-muted mt-1 truncate">
                     {strat?.label ?? c.pipelineStrategy} · {c.target}
@@ -399,9 +400,9 @@ function CombosManager({
                 />
               </div>
 
-              <SettingRow label="Pipeline strategy" description={PIPELINE_STRATEGIES.find((s) => s.id === selected.pipelineStrategy)?.description}>
+              <SettingRow id="pipeline-strategy" label="Pipeline strategy" description={PIPELINE_STRATEGIES.find((s) => s.id === selected.pipelineStrategy)?.description}>
                 <Select value={selected.pipelineStrategy} onValueChange={(v) => patch({ pipelineStrategy: v as RoutingCombo['pipelineStrategy'] })}>
-                  <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="pipeline-strategy" className="w-56"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {PIPELINE_STRATEGIES.map((s) => (
                       <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>
@@ -410,9 +411,9 @@ function CombosManager({
                 </Select>
               </SettingRow>
 
-              <SettingRow label="Free-tier mode" description={FREE_TIER_MODES.find((m) => m.id === selected.freeTierStrategy)?.description}>
+              <SettingRow id="free-tier-mode" label="Free-tier mode" description={FREE_TIER_MODES.find((m) => m.id === selected.freeTierStrategy)?.description}>
                 <Select value={selected.freeTierStrategy} onValueChange={(v) => patch({ freeTierStrategy: v as RoutingCombo['freeTierStrategy'] })}>
-                  <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="free-tier-mode" className="w-56"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {FREE_TIER_MODES.map((m) => (
                       <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
@@ -421,9 +422,9 @@ function CombosManager({
                 </Select>
               </SettingRow>
 
-              <SettingRow label="Target" description="Meta-model alias this combo routes, or 'any'">
+              <SettingRow id="combo-target" label="Target" description="Meta-model alias this combo routes, or 'any'">
                 <Select value={selected.target} onValueChange={(v) => patch({ target: v })}>
-                  <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="combo-target" className="w-56"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {COMBO_TARGETS.map((t) => (
                       <SelectItem key={t} value={t}>{t}</SelectItem>
@@ -433,9 +434,9 @@ function CombosManager({
               </SettingRow>
 
               {(['quality', 'cost', 'latency'] as const).map((w) => (
-                <SettingRow key={w} label={`${w} weight`} description={`Weight for ${w} in the composite score (0–1)`}>
+                <SettingRow key={w} id={`${w}-weight`} label={`${w} weight`} description={`Weight for ${w} in the composite score (0–1)`}>
                   <div className="w-48 space-y-2">
-                    <Slider
+                    <Slider id={`${w}-weight`}
                       value={[selected.weights[w]]}
                       min={0}
                       max={1}
@@ -447,8 +448,8 @@ function CombosManager({
                 </SettingRow>
               ))}
 
-              <SettingRow label="Auto-fallback" description="Retry on an alternate provider if the first fails">
-                <Switch checked={selected.fallbackEnabled} onCheckedChange={(v) => patch({ fallbackEnabled: v })} />
+              <SettingRow id="combo-fallback" label="Auto-fallback" description="Retry on an alternate provider if the first fails">
+                <Switch id="combo-fallback" checked={selected.fallbackEnabled} onCheckedChange={(v) => patch({ fallbackEnabled: v })} />
               </SettingRow>
 
               {/* Live cascade preview */}

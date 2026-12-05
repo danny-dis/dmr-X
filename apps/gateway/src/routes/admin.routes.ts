@@ -198,7 +198,7 @@ const CreateProviderSchema = z.object({
   region: z.string().optional().nullable(),
   priority: z.number().int().min(0).optional().default(0),
   enabled: z.boolean().optional().default(true),
-  config: z.record(z.unknown()).optional().default({}),
+  config: z.record(z.string(), z.unknown()).optional().default({}),
   /** Tier of the key being attached. Defaults to 'paid' for backward
    * compatibility — operators who want to label a key as free must opt in.
    * When the dialog is opened from the Free Tier page, the UI passes
@@ -282,7 +282,7 @@ const UpdateProviderSchema = z.object({
   region: z.string().optional().nullable(),
   priority: z.number().int().min(0).optional(),
   enabled: z.boolean().optional(),
-  config: z.record(z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
 });
 
 const UpdateApiKeySchema = z.object({
@@ -401,7 +401,7 @@ const CreatePolicySchema = z.object({
     tag: z.string().optional(),
     modality: z.string().optional(),
   }).optional(),
-  conditions: z.record(z.unknown()).optional().default({}),
+  conditions: z.record(z.string(), z.unknown()).optional().default({}),
   priority: z.number().int().min(0).default(0),
   enabled: z.boolean().default(true),
 });
@@ -418,14 +418,14 @@ const UpdatePolicySchema = z.object({
     tag: z.string().optional(),
     modality: z.string().optional(),
   }).optional(),
-  conditions: z.record(z.unknown()).optional(),
+  conditions: z.record(z.string(), z.unknown()).optional(),
   priority: z.number().int().min(0).optional(),
   enabled: z.boolean().optional(),
 });
 
 const McpToolExecuteSchema = z.object({
   tool: z.string().min(1),
-  parameters: z.record(z.unknown()).optional(),
+  parameters: z.record(z.string(), z.unknown()).optional(),
 });
 
 const ApiKeyToolsSchema = z.object({
@@ -581,7 +581,7 @@ const CreateMemoryItemSchema = z.object({
   namespace: z.string().min(1).max(128).optional(),
   source: z.string().min(1).max(128).optional(),
   retentionDays: z.number().int().min(1).max(3650).optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
   tenantId: z.string().min(1).max(128).optional(),
 });
 
@@ -636,7 +636,7 @@ const PlaygroundFeedbackSchema = z.object({
   userId: z.string().min(1).max(128).optional().nullable(),
   rating: z.number().int().min(1).max(5).optional().nullable(),
   feedbackText: z.string().max(10_000).optional().nullable(),
-  implicitSignals: z.record(z.unknown()).optional(),
+  implicitSignals: z.record(z.string(), z.unknown()).optional(),
   isWinner: z.boolean().optional().nullable(),
 }).refine(
   (v) => v.modelId !== undefined || v.requestId !== undefined,
@@ -908,6 +908,30 @@ export function loadAllActiveProviderKeys(providerId: string): string[] {
   return keys;
 }
 
+/**
+ * The single credential the runtime pool actually selected for a provider:
+ * the OAuth bearer when OAuth is the selected auth method (or the only
+ * credential), otherwise the first active API key. Discovery must pend on
+ * exactly this credential, never on an unrelated vault row.
+ */
+function loadRuntimeSelectedCredential(providerId: string): string {
+  const db = getDb();
+  const provider = db.prepare('SELECT auth_method FROM providers WHERE id = ?').get(providerId) as
+    | { auth_method: string | null }
+    | undefined;
+  const oauth = db.prepare(`SELECT oauth_access_token_encrypted FROM provider_keys
+    WHERE provider_id = ? AND is_active = 1 AND auth_method = 'oauth'
+    AND oauth_access_token_encrypted IS NOT NULL ORDER BY priority DESC, created_at ASC LIMIT 1`)
+    .get(providerId) as { oauth_access_token_encrypted: string } | undefined;
+  let accessToken = '';
+  if (oauth?.oauth_access_token_encrypted) {
+    try { accessToken = decrypt(oauth.oauth_access_token_encrypted); } catch { accessToken = ''; }
+  }
+  const keys = loadAllActiveProviderKeys(providerId);
+  const useOAuth = !!accessToken && (provider?.auth_method === 'oauth' || keys.length === 0);
+  return useOAuth ? accessToken : (keys[0] ?? '');
+}
+
 export function loadActiveProviderCredential(providerId: string): {
   apiKey: string;
   accessToken: string;
@@ -1138,6 +1162,10 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     });
   };
   const reconcileProvider = createProviderRuntimeReconciler({
+    // Same stable registry object boot passes to withProviderRuntimeOwnership,
+    // so a completed admin disable cannot be undone by a late boot
+    // continuation (and vice versa) for the same provider.
+    ownershipScope: (server as any).adapterRegistry,
     load: async (id) => {
       const db = getDb();
       try {
@@ -1187,9 +1215,12 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
       const provider = db.prepare('SELECT * FROM providers WHERE id = ?').get(id) as any;
       try {
         await autoDiscoverModelsOnKeyAdd(db, id, provider.name, provider.base_url,
-          loadAllActiveProviderKeys(id)[0]);
+          loadRuntimeSelectedCredential(id));
       } catch {
-        await markUnavailable(id);
+        // Optional listing failure is not evidence that a previously
+        // serving provider stopped serving: do not demote is_healthy.
+        // The reconciler still attempts republication and reports
+        // ready:false at the discovery stage.
         throw new Error('Provider discovery failed');
       }
     },
@@ -1252,7 +1283,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
   server.post('/admin/providers/activate', async (request, reply) => {
     const parsed = ActivateProviderSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const {
@@ -1569,7 +1600,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const parsed = UpdateApiKeySchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const { api_key, tier: requestedTier } = parsed.data;
 
@@ -1712,7 +1743,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const parsed = AddProviderKeySchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const db = getDb();
     const provider = db.prepare('SELECT id, name, base_url, adapter_type FROM providers WHERE id = ?').get(id) as
@@ -1776,7 +1807,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     const { id, keyId } = request.params as { id: string; keyId: string };
     const parsed = RotateProviderKeySchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const db = getDb();
     const existing = db
@@ -2049,7 +2080,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const parsed = OAuthAuthorizeSchema.safeParse(request.body || {});
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const db = getDb();
@@ -2141,7 +2172,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const parsed = OAuthCallbackSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const { code, state } = parsed.data;
@@ -2433,7 +2464,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
   server.post('/admin/providers/test', async (request) => {
     const parsed = TestProviderSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const { provider_id } = parsed.data;
@@ -2588,7 +2619,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
   server.post('/admin/providers', async (request, reply) => {
     const parsed = CreateProviderSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;
@@ -2848,7 +2879,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
       throw new ValidationError('Provider has no base_url configured');
     }
 
-    const apiKey = loadAllActiveProviderKeys(id)[0] ?? '';
+    const apiKey = loadRuntimeSelectedCredential(id);
 
     const template = PROVIDER_CATALOG.find(t => t.id === provider.name);
     const isOpenaiCompat = template?.apiFormat === 'openai' || provider.name === 'google';
@@ -2967,7 +2998,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
   server.post('/admin/models', async (request, reply) => {
     const parsed = CreateModelSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const body = parsed.data;
@@ -2995,7 +3026,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
   server.post('/admin/tenants', async (request, reply) => {
     const parsed = CreateTenantSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const { name } = parsed.data;
 
@@ -3012,7 +3043,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
   server.post('/admin/api-keys', async (request, reply) => {
     const parsed = CreateApiKeySchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const { tenant_id, name, scopes, allowed_tools, role, expires_at, compression_enabled, compression_algorithm, compression_reversible } = parsed.data;
 
@@ -3099,14 +3130,14 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
 
   const CreateOrganizationSchema = z.object({
     name: z.string().min(1).max(255),
-    settings: z.record(z.unknown()).optional(),
+    settings: z.record(z.string(), z.unknown()).optional(),
   });
 
   // Create organization
   server.post('/admin/organizations', async (request, reply) => {
     const parsed = CreateOrganizationSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const { name, settings } = parsed.data;
 
@@ -3154,7 +3185,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const parsed = CreateOrganizationSchema.partial().safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const db = getDb();
@@ -3300,7 +3331,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const parsed = UpdateApiKeyRoleSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const db = getDb();
@@ -3340,7 +3371,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
       compression_reversible: z.boolean().optional(),
     }).safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const db = getDb();
@@ -3440,7 +3471,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
   server.post('/admin/policies', async (request, reply) => {
     const parsed = CreatePolicySchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const body = parsed.data;
     const db = getDb();
@@ -4123,6 +4154,8 @@ COALESCE(
       ),
     }));
 
+    const pooledMonthlyBudget = pools.reduce((sum, pool) => sum + pool.monthly_tokens, 0);
+
     // Get actual usage from request logs
     const usage = db.prepare(`
       SELECT
@@ -4800,7 +4833,7 @@ COALESCE(
   server.post('/admin/memory', async (request, reply) => {
     const parsed = CreateMemoryItemSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const { tenantId, content, namespace, source, retentionDays, metadata } = parsed.data;
     const item = await memoryService.create({
@@ -4818,7 +4851,7 @@ COALESCE(
   server.post('/admin/memory/search', async (request) => {
     const parsed = SearchMemorySchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const { tenantId, query, namespace, limit, minScore } = parsed.data;
     const results = await memoryService.search({ tenantId, query, namespace, limit, minScore });
@@ -4855,7 +4888,7 @@ COALESCE(
   server.post('/admin/sandbox/jobs', async (request, reply) => {
     const parsed = SubmitSandboxSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const job = await sandboxService.submit(parsed.data);
     reply.status(201);
@@ -4881,7 +4914,7 @@ COALESCE(
   server.post('/admin/workers', async (request, reply) => {
     const parsed = RegisterWorkerSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const { name, type } = parsed.data;
     const worker = workersService.register({ name, type });
@@ -4937,7 +4970,7 @@ COALESCE(
   server.post('/admin/federation', async (request, reply) => {
     const parsed = RegisterFederationNodeSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const { name, url, region, apiKey, privacyLevel } = parsed.data;
     // SSRF protection: the federation prober and PeerClient both issue
@@ -5094,7 +5127,7 @@ COALESCE(
     const { id } = request.params as { id: string };
     const parsed = UpdateProviderSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const {
       name,
@@ -5196,7 +5229,7 @@ COALESCE(
     const { id } = request.params as { id: string };
     const parsed = UpdateModelSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const { model_id, display_name, modality, context_window, max_output_tokens, is_active } = parsed.data;
     // Normalize a space-separated "provider model" id into the slash form
@@ -5246,7 +5279,7 @@ COALESCE(
     const { id } = request.params as { id: string };
     const parsed = UpdatePolicySchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const { name, type, target, action, match, conditions, priority, enabled } = parsed.data;
     const db = getDb();
@@ -5319,7 +5352,7 @@ COALESCE(
   server.put('/admin/settings', async (request) => {
     const parsed = UpdateSettingsSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const settings = parsed.data;
     const db = getDb();
@@ -5861,7 +5894,7 @@ COALESCE(
   server.post('/admin/benchmarks/battle', async (request) => {
     const parsed = RunArenaBattleSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const { modelA, modelB, prompt, category, difficulty } = parsed.data;
     const { benchmarkService } = server as any;
@@ -5913,7 +5946,7 @@ COALESCE(
     }).safeParse(request.body);
 
     if (!parsed.success) {
-      throw new ValidationError('Invalid tournament request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid tournament request', { errors: parsed.error.issues });
     }
 
     const { modelIds, prompt, category, difficulty } = parsed.data;
@@ -6085,7 +6118,7 @@ COALESCE(
     }).safeParse(request.body);
 
     if (!parsed.success) {
-      throw new ValidationError('Invalid validation request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid validation request', { errors: parsed.error.issues });
     }
 
     const { battleId, humanWinner, reviewerId, notes } = parsed.data;
@@ -6222,7 +6255,7 @@ COALESCE(
   server.post('/admin/playground/feedback', async (request) => {
     const parsed = PlaygroundFeedbackSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
     const body = parsed.data;
     const db = getDb();
@@ -6487,7 +6520,7 @@ COALESCE(
   server.post('/admin/mcp/tools/execute', async (request, reply) => {
     const parsed = McpToolExecuteSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const { tool, parameters } = parsed.data;
@@ -6712,7 +6745,7 @@ COALESCE(
   server.put('/admin/api-keys/:id/tools', async (request, reply) => {
     const parsed = ApiKeyToolsSchema.safeParse(request.body);
     if (!parsed.success) {
-      throw new ValidationError('Invalid request', { errors: parsed.error.errors });
+      throw new ValidationError('Invalid request', { errors: parsed.error.issues });
     }
 
     const id = (request.params as { id: string }).id;

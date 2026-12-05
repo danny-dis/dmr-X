@@ -13,7 +13,12 @@ test('key fingerprints retain SHA256 prefix16 for Bun, whitespace, and Unicode i
 test('compiled key registration and hashing work in actual Node ESM without a require shim', () => {
   const child = spawnSync(process.env.DMRX_NODE_PATH || 'node', [
     fileURLToPath(new URL('./fixtures/key-rotation-node-esm.mjs', import.meta.url)),
-  ], { encoding: 'utf8', timeout: 10000, env: process.env });
+  // The compiled quota module imports @dmr-x/utils, whose logger selects the
+  // pino-pretty transport outside production/test. pino-pretty is a gateway-only
+  // dependency, so a bare-env Node child fails at import ("unable to determine
+  // transport target") before any key-rotation code runs. This child is a test
+  // fixture, so pin NODE_ENV=test (the logger's own no-transport branch).
+  ], { encoding: 'utf8', timeout: 10000, env: { ...process.env, NODE_ENV: 'test' } });
   expect(child.error).toBeUndefined();
   const prefix = 'KEY_ROTATION_NODE_ESM_COMPLETE:';
   const lines = child.stdout.split(/\r?\n/).filter(line => line.startsWith(prefix));

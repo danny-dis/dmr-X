@@ -15,7 +15,7 @@ export const AgentPCConfigSchema = z.object({
   /** Agent process entry point (script to run) */
   entryPoint: z.string().min(1),
   /** Environment variables for the agent process */
-  env: z.record(z.string()).optional(),
+  env: z.record(z.string(), z.string()).optional(),
   /** Resource limits */
   limits: z.object({
     maxMemoryMb: z.number().positive().optional(),

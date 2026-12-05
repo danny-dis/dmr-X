@@ -463,7 +463,7 @@ export class MCPServerRegistry {
       throw new Error(`MCP server not found: ${serverId}`);
     }
 
-    this.unindexServerTools(server);
+    // Fetch first: a failed refresh must retain the existing discovery index.
     const toolsResult = await server.client.listTools();
     this.unindexServerTools(server);
     server.tools = (toolsResult.tools || []).map((tool) => ({
