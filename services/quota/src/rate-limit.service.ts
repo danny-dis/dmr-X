@@ -1,4 +1,4 @@
-import type { RateLimitConfig, RateLimitCheckResult, RateLimitState } from '@dmr-x/core';
+﻿import type { RateLimitConfig, RateLimitCheckResult, RateLimitState } from '@dmr-x/core';
 import { createNamespacedCache, getDb } from '@dmr-x/db';
 import { logger } from '@dmr-x/utils';
 
@@ -424,11 +424,20 @@ export class RateLimitService {
     }
   }
 
-  // ── Escalating Cooldown ──────────────────────────────────────────────────
+  // â”€â”€ Escalating Cooldown â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   /**
    * Record a 429 hit for escalation tracking.
-   * Returns the cooldown duration to apply.
+   *
+   * When the provider supplies a `Retry-After` header (seconds or HTTP-date),
+   * the effective cooldown is never allowed to exceed it: we take
+   * `Math.min(escalation, retryAfterMs)` so a known shorter window is honored
+   * and never extended by the escalating backoff table.
+   *
+   * @param providerId  the provider identifier
+   * @param modelId     the model identifier
+   * @param retryAfterMs optional Retry-After value in ms (from the 429 response)
+   * @returns the cooldown duration (ms) actually applied
    */
   recordRateLimitHit(providerId: string, modelId: string, upstreamRetryAfterMs?: number): number {
     const key = `${providerId}:${modelId}`;
@@ -436,7 +445,7 @@ export class RateLimitService {
     const hit = this.rateLimitHits.get(key) || { timestamps: [] };
 
     // Prune hits older than 24h
-    hit.timestamps = hit.timestamps.filter(t => t > now - 24 * 60 * 60_000);
+    hit.timestamps = hit.timestamps.filter(t => t > now - 24 * 60 * 60_1000);
     hit.timestamps.push(now);
     this.rateLimitHits.set(key, hit);
 
@@ -532,7 +541,7 @@ export class RateLimitService {
     }
   }
 
-  // ── Concurrent Request Tracking ──────────────────────────────────────────
+  // â”€â”€ Concurrent Request Tracking â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   /**
    * Acquire a concurrency slot for a provider.
@@ -590,7 +599,7 @@ export class RateLimitService {
     return null;
   }
 
-  // ── Provider-Wide Daily Request Caps ─────────────────────────────────────
+  // â”€â”€ Provider-Wide Daily Request Caps â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   /**
    * Get the provider-wide daily request cap.
@@ -656,7 +665,7 @@ export class RateLimitService {
     return result;
   }
 
-  // ── Self-Correcting Catalog (Learn Limits from Errors) ───────────────────
+  // â”€â”€ Self-Correcting Catalog (Learn Limits from Errors) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   /**
    * Parse a provider-reported limit from an error message.
@@ -718,8 +727,8 @@ export class RateLimitService {
    * table (`provider_rate_limits.learned_*`), then apply it to the live
    * config. Only lowers limits, never raises them.
    *
-   * NOTE: this previously wrote to `model_profiles.{tpm,tpd,rpm,rpd}_limit` —
-   * columns that do not exist in any migration — so every call silently threw
+   * NOTE: this previously wrote to `model_profiles.{tpm,tpd,rpm,rpd}_limit` â€”
+   * columns that do not exist in any migration â€” so every call silently threw
    * inside the try/catch and the learning loop never reached the live config.
    * `provider_rate_limits` (migration 030) is the table built for this.
    */
@@ -777,7 +786,7 @@ export class RateLimitService {
    * refresh, so a limit learned by a previous process survives restarts.
    *
    * Also creates configs for models the catalog gives NO limits to but a
-   * learned limit exists for — closing the gap where catalog models with
+   * learned limit exists for â€” closing the gap where catalog models with
    * all-zero freeTierMetadata rateLimits (e.g. most OpenRouter `:free`
    * entries) were never configured and therefore never enforced.
    *

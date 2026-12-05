@@ -1,4 +1,4 @@
-import type { RoutingPlan, UnifiedRequest, UnifiedResponse, ModelBinding } from '@dmr-x/core';
+﻿import type { RoutingPlan, UnifiedRequest, UnifiedResponse, ModelBinding } from '@dmr-x/core';
 import { AllProvidersFailedError, FallbackDeadlineExceededError, ProviderError, ProviderUnavailableError, QuotaExhaustedError, getCredentialPoolFailure } from '@dmr-x/core';
 import type { RateLimitService, QuotaService, KeyRotationService } from '@dmr-x/quota';
 import { assertValidOutput, validateOutputContract } from '../output-validation.js';
@@ -14,7 +14,7 @@ import { credentialCooldownScope } from './credential-cooldown-policy.js';
 
 // Model error tracking: temporarily skip models that returned 404/410
 // TTL: a 404 "model not found" means the model was removed upstream and will
-// NOT come back on its own — skipping it for a year (effectively permanent)
+// NOT come back on its own â€” skipping it for a year (effectively permanent)
 // prevents the router from re-selecting a dead model and burning a fallback
 // slot every hour. `auth_error` (bad/expired key) may recover, so 24h. Others 5m.
 /**
@@ -24,7 +24,7 @@ import { credentialCooldownScope } from './credential-cooldown-policy.js';
  * long TTL is effectively permanent for the lifetime of the process, and
  * both of the long ones were reachable from a single transient failure:
  *
- *   model_not_found — was ~1 year. A 404 does not reliably mean "the model
+ *   model_not_found â€” was ~1 year. A 404 does not reliably mean "the model
  *     was removed". Measured on Google's free tier, five keys list the same
  *     57 models but only some can actually call a given one, so one unlucky
  *     key 404'd `gemini-2.5-flash` and the model was gone for the process's
@@ -33,7 +33,7 @@ import { credentialCooldownScope } from './credential-cooldown-policy.js';
  *     long enough to stop wasting retries on a genuinely dead model and
  *     short enough that a wrong call self-heals.
  *
- *   auth_error — was 24 hours. The usual cause is a mis-set key, and the
+ *   auth_error â€” was 24 hours. The usual cause is a mis-set key, and the
  *     usual fix is the operator correcting it within minutes; blinding the
  *     router to that model for a day afterwards turns a two-minute config
  *     error into a day-long outage.
@@ -220,7 +220,7 @@ function isInsufficientQuotaError(error: unknown): boolean {
     // at a time, so a provider with no balance burned a fallback slot per
     // model and surfaced "All providers failed" while payable candidates sat
     // further down the chain:
-    //   gitlawb      -> "Insufficient credits — top up your balance at ..."
+    //   gitlawb      -> "Insufficient credits â€” top up your balance at ..."
     //   opencode-zen -> "No payment method. Add a payment method here: ..."
     //   tokenrouter  -> "User's credit limit is insufficient, remaining ..."
     msg.includes('insufficient credits') ||
@@ -240,7 +240,7 @@ function isQuotaError(error: unknown): boolean {
  * retry of the same provider+model.
  *
  * Deliberately narrow. A 400 usually means the request really is malformed and
- * retrying is waste — so this only matches the two generic phrasings seen
+ * retrying is waste â€” so this only matches the two generic phrasings seen
  * flapping on this deployment, and explicitly defers to the specific
  * classifiers first: a context-window overflow, a content-policy block or a
  * model-not-found 400 is a real verdict and must NOT be retried, because the
@@ -256,7 +256,7 @@ function isAmbiguousTransientError(error: unknown, jsonMode = false): boolean {
     return false;
   }
   const msg = error.message.toLowerCase();
-  // "200 with empty content" — the upstream accepted the request and returned
+  // "200 with empty content" â€” the upstream accepted the request and returned
   // a well-formed but empty completion. Never a property of the request.
   if (msg.includes('empty content') || msg.includes('empty_output') || msg.includes('without a usable completion')) {
     return true;
@@ -360,23 +360,23 @@ function trackModelError(providerId: string, modelId: string, category: string, 
     : MODEL_ERROR_TTL[category] || 5 * 60_000;
   const key = `${providerId}:${modelId}`;
   modelErrorCache.set(key, { category, expiresAt: Date.now() + ttl });
-  logger.warn({ providerId, modelId, category, ttl }, 'Tracked model error — will skip for cooldown period');
+  logger.warn({ providerId, modelId, category, ttl }, 'Tracked model error â€” will skip for cooldown period');
 
   if (scope === 'provider' && PROVIDER_WIDE_CATEGORIES.has(category)) {
     providerErrorCache.set(providerId, { category, expiresAt: Date.now() + ttl });
-    logger.warn({ providerId, category, ttl }, 'Tracked provider-wide error — skipping every model on this provider for the cooldown period');
+    logger.warn({ providerId, category, ttl }, 'Tracked provider-wide error â€” skipping every model on this provider for the cooldown period');
   }
 }
 
 /**
- * Shared failure bookkeeping for a failed provider/model step: 429 → penalty +
- * escalating cooldown + usage(0); 402 → 24h payment cooldown; 403 → 24h
- * forbidden cooldown; 529/530 → 5m overload cooldown.
+ * Shared failure bookkeeping for a failed provider/model step: 429 â†’ penalty +
+ * escalating cooldown + usage(0); 402 â†’ 24h payment cooldown; 403 â†’ 24h
+ * forbidden cooldown; 529/530 â†’ 5m overload cooldown.
  *
  * Used by BOTH the sequential fallback loop and the parallel-probe rejection
  * path. Before this helper existed, a step probed concurrently that lost the
- * race to a sibling only got its model error tracked — never a penalty or
- * cooldown — so it was re-selected hot on the next request even though it had
+ * race to a sibling only got its model error tracked â€” never a penalty or
+ * cooldown â€” so it was re-selected hot on the next request even though it had
  * 429'd/402'd moments earlier.
  */
 async function applyFailurePenalties(
@@ -405,20 +405,20 @@ async function applyFailurePenalties(
       logger.warn({ err: usageErr, provider: providerId }, 'Failed to record rate limit usage');
     }
   }
-  // On 402 (Payment Required), apply 24h cooldown — model needs credit to work
+  // On 402 (Payment Required), apply 24h cooldown â€” model needs credit to work
   if (rls && isPaymentRequiredError(error)) {
     rls.setPaymentRequiredCooldown(providerId, modelId);
     logger.warn(
       { provider: providerId, modelId: modelId },
-      'Payment required (402) on fallback — applying 24h cooldown'
+      'Payment required (402) on fallback â€” applying 24h cooldown'
     );
   }
-  // On 403 (Forbidden), apply 24h cooldown — model is not accessible
+  // On 403 (Forbidden), apply 24h cooldown â€” model is not accessible
   if (rls && isForbiddenError(error) && !isInsufficientQuotaError(error)) {
     rls.setModelForbiddenCooldown(providerId, modelId);
     logger.warn(
       { provider: providerId, modelId: modelId },
-      'Model forbidden (403) on fallback — applying 24h cooldown'
+      'Model forbidden (403) on fallback â€” applying 24h cooldown'
     );
   }
   // On 529/530 (Provider Overloaded), apply 5-minute cooldown
@@ -426,15 +426,15 @@ async function applyFailurePenalties(
     rls.setCooldown(providerId, modelId, 5 * 60_000);
     logger.warn(
       { provider: providerId, statusCode: error instanceof ProviderError ? error.statusCode : 'unknown' },
-      'Provider overloaded — applying 5-minute cooldown'
+      'Provider overloaded â€” applying 5-minute cooldown'
     );
   }
 }
 
 /**
  * Whether a provider/model is currently on an error cooldown (404/410, bad
- * auth, overload). Exported so callers that build chain-less plans — notably
- * the sticky-session fast path — can avoid re-calling a model already known
+ * auth, overload). Exported so callers that build chain-less plans â€” notably
+ * the sticky-session fast path â€” can avoid re-calling a model already known
  * to be dead, which would otherwise fail with no fallback available.
  */
 export function isModelOnErrorCooldown(providerId: string, modelId: string): boolean {
@@ -562,7 +562,7 @@ export async function executeWithFallback(
   if (primaryDead + deadChainMembers === totalChainLength && totalChainLength >= 2) {
     logger.warn(
       { requestId: options?.requestId, deadRatio, totalChainLength },
-      'Pool unhealthy: all candidates on cooldown — failing fast'
+      'Pool unhealthy: all candidates on cooldown â€” failing fast'
     );
     const readyAt = Math.min(...[plan.primary, ...plan.chain.map(s => s.provider)].map(p =>
       Math.max(providerErrorCache.get(p.providerId)?.expiresAt ?? 0,
@@ -685,7 +685,7 @@ export async function executeWithFallback(
         if (!isAmbiguousTransientError(err, request.response_format?.type === 'json_object')) throw err;
         logger.warn(
           { provider: plan.primary.providerId, modelId: plan.primary.modelId, err },
-          'Primary provider returned an ambiguous transient failure — retrying the same model once'
+          'Primary provider returned an ambiguous transient failure â€” retrying the same model once'
         );
         return await executeAndValidate(executor, plan.primary.providerId, plan.primary.modelId, request);
       }
@@ -756,7 +756,7 @@ export async function executeWithFallback(
           if (qs && tenantId && !tenantUsageAccounted) {
             const tokens = response.usage?.total_tokens || 0;
             await qs.recordUsage(tenantId, plan.primary.providerId, tokens, 0);
-            // The retry succeeded on a DIFFERENT key than the primary attempt —
+            // The retry succeeded on a DIFFERENT key than the primary attempt â€”
             // record it against that key's own free-tier bucket, because
             // provider free tiers are granted per credential and a shared pool
             // would both over-restrict (capped at one key's budget) and mask
@@ -781,7 +781,7 @@ export async function executeWithFallback(
         if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
         logger.warn({ err: keyRetryError, provider: plan.primary.providerId }, 'Key retry also failed, falling through to cross-provider fallback');
         recordTriedError(plan.primary.providerId, plan.primary.modelId, keyRetryError);
-        // The rotated key hit a limit too — learn from it like any other 429.
+        // The rotated key hit a limit too â€” learn from it like any other 429.
         if (rls && isRateLimitError(keyRetryError)) {
           try {
             rls.learnLimitFromError?.(plan.primary.providerId, plan.primary.modelId, keyRetryError instanceof Error ? keyRetryError : { message: String(keyRetryError) });
@@ -800,7 +800,7 @@ export async function executeWithFallback(
   const retryAfterMs = extractRetryAfterMs(primaryErrorRaw);
   // Track model-level errors so we skip them on subsequent attempts.
   // Previously only model_not_found / auth_error were tracked; a provider
-  // returning a generic transient error (5xx, timeout, connection reset — e.g.
+  // returning a generic transient error (5xx, timeout, connection reset â€” e.g.
   // a temporarily dead candidate like gemini-2.5-flash) was retried on EVERY
   // turn, burning a fallback slot and surfacing "All providers failed" even
   // when healthy candidates existed. Now we also track provider_overloaded and
@@ -808,7 +808,7 @@ export async function executeWithFallback(
   // self-heals by skipping the dead candidate instead of re-hitting it.
   // `rate_limit` (429) is tracked too: a 429'd model was previously left fully
   // selectable, so the pre-selection filter kept re-picking it until its own
-  // rate-limit penalty decayed. Note 429 is model-scoped, NOT provider-wide —
+  // rate-limit penalty decayed. Note 429 is model-scoped, NOT provider-wide â€”
   // another model on the same provider may still answer.
   if (!(primaryErrorRaw instanceof LocalAdmissionError) && !isInferenceAdmissionError(primaryErrorRaw) &&
       (errorCategory === 'model_not_found' || errorCategory === 'auth_error' ||
@@ -850,7 +850,7 @@ export async function executeWithFallback(
   // Parallel probe: race the first N immediate (waitMs=0) fallbacks concurrently.
   // Cuts fallback latency from ~Nx to ~1x when the leading candidates are dead.
   // On failure, errors are tracked so the main loop skips them.
-  // Raised 2 → 3 to match the wider chain (see buildFallbackChain maxFallbacks):
+  // Raised 2 â†’ 3 to match the wider chain (see buildFallbackChain maxFallbacks):
   // with one upstream dominating the top scores, racing only 2 meant both probes
   // routinely hit the SAME dead provider.
   const immediateSteps = deduplicated.filter(s => !s.waitMs || s.waitMs === 0).slice(0, 3);
@@ -917,7 +917,7 @@ export async function executeWithFallback(
         const category = classifyError(error);
         // Apply the same penalty/cooldown bookkeeping as the sequential loop:
         // a probed step that loses the race to a sibling must still be demoted
-        // (429 penalty + escalating cooldown, 402/403/529 cooldowns) — otherwise
+        // (429 penalty + escalating cooldown, 402/403/529 cooldowns) â€” otherwise
         // it is re-selected hot on the next request.
         await withinDeadline(() => applyFailurePenalties(rls, step.provider.providerId, step.provider.modelId, error));
         if (category !== 'context_window' && category !== 'provider_constraint') {
@@ -992,7 +992,7 @@ export async function executeWithFallback(
       if (globalDeadline > 0 && Date.now() >= globalDeadline) {
         logger.warn(
           { requestId: options?.requestId, globalTimeoutMs, tried },
-          'Global fallback timeout reached — failing fast'
+          'Global fallback timeout reached â€” failing fast'
         );
         throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
       }
@@ -1079,7 +1079,7 @@ export async function executeWithFallback(
         );
         continue;
       }
-      // If this is a global timeout, re-throw immediately — do NOT continue
+      // If this is a global timeout, re-throw immediately â€” do NOT continue
       // to the next provider. The timeout means we've exhausted our latency
       // budget and the client needs a timely error, not more attempts.
       if (isTerminalRoutingError(error) || error instanceof ProviderUnavailableError) {
@@ -1100,15 +1100,15 @@ export async function executeWithFallback(
         );
       }
       // On 429/402/403/529, apply the shared penalty + cooldown bookkeeping
-      // (429 → penalty + escalating cooldown + usage, 402 → 24h payment
-      // cooldown, 403 → 24h forbidden cooldown, 529/530 → 5m overload cooldown).
+      // (429 â†’ penalty + escalating cooldown + usage, 402 â†’ 24h payment
+      // cooldown, 403 â†’ 24h forbidden cooldown, 529/530 â†’ 5m overload cooldown).
       await withinDeadline(() => applyFailurePenalties(rls, step.provider.providerId, step.provider.modelId, error));
       // Track model-level errors so we skip them on subsequent attempts.
       // Mirror the primary-provider handling: also track provider_overloaded
       // and generic transient 'error' (not just model_not_found / auth_error)
       // so a dead candidate is skipped instead of retried every turn.
       // `rate_limit` joins the tracked set for the same reason as the primary
-      // path — a 429'd fallback model should sit out the cooldown window.
+      // path â€” a 429'd fallback model should sit out the cooldown window.
       const fallbackErrorCategory = classifyError(error);
       if (fallbackErrorCategory === 'model_not_found' || fallbackErrorCategory === 'auth_error' ||
           fallbackErrorCategory === 'provider_overloaded' || fallbackErrorCategory === 'error' ||
@@ -1120,7 +1120,7 @@ export async function executeWithFallback(
 
   // Graceful degradation: before failing entirely, try a last-resort model
   // that trades quality for availability. This keeps the request alive when
-  // the pool is temporarily unhealthy — better a degraded answer than a 503.
+  // the pool is temporarily unhealthy â€” better a degraded answer than a 503.
   // Only triggers when we haven't already tried the degraded model.
   // The configured degraded target bypasses the candidate pool, so it cannot
   // be verified against free-only pricing or capability requirements here.
@@ -1132,7 +1132,7 @@ export async function executeWithFallback(
         : ['openrouter-free', degradedModel];
       logger.warn(
         { requestId: options?.requestId, degradedModel, degradedProviderId, degradedModelId },
-        'All providers failed — attempting graceful degradation'
+        'All providers failed â€” attempting graceful degradation'
       );
       const response = await withinDeadline(() => executeAndValidate(executor, degradedProviderId, degradedModelId, request), true);
       response.fallback = {
@@ -1168,7 +1168,7 @@ export async function executeWithFallback(
  * Scope guards (each one exists because hedging burns real tokens):
  * - Non-streaming LLM requests only. Streaming responses can't be raced
  *   cleanly and diffusion/video/music jobs are too expensive to duplicate.
- * - The hedge target must be a DIFFERENT provider than the primary — racing
+ * - The hedge target must be a DIFFERENT provider than the primary â€” racing
  *   the same pool against itself doubles key/quota burn for little gain.
  *   (The chain's same-model-first ordering still applies; we just skip any
  *   same-provider entries.)
@@ -1181,7 +1181,7 @@ export async function executeWithFallback(
  * Tune with DMRX_HEDGE_DELAY_MS (0 disables), cap with DMRX_HEDGE_MAX_PER_MIN.
  *
  * When the hedge loses the race its result is discarded (the call completes
- * upstream regardless — that waste is inherent to hedging and why the credit
+ * upstream regardless â€” that waste is inherent to hedging and why the credit
  * bucket exists); when it wins, the abandoned primary attempt is left to finish
  * unobserved and the winner is tagged with `fallback.reason = 'hedge'` so the
  * switch stays visible to callers.
@@ -1307,7 +1307,7 @@ export async function executeWithHedging(
   const requestId = options?.requestId || crypto.randomUUID();
   logger.info(
     { primary: `${plan.primary.providerId}:${plan.primary.modelId}`, hedge: `${hedgeStep.providerId}:${hedgeStep.modelId}`, delayMs: hedge.delayMs },
-    'Request hedging armed — alternate fires if primary exceeds delay'
+    'Request hedging armed â€” alternate fires if primary exceeds delay'
   );
 
   // Primary attempt WITHOUT its chain: if it fails fast (before the hedge even
@@ -1353,12 +1353,12 @@ export async function executeWithHedging(
     } catch (error) { return { kind: 'hedge-failed', error, executorEntered: false }; }
     finally { if (hedgeTimer !== undefined) clearTimeout(hedgeTimer); }
     if (primarySettled) {
-      // Primary finished inside the threshold — never fire the duplicate.
+      // Primary finished inside the threshold â€” never fire the duplicate.
       return primaryAttempt; // settled outcome; never leave an owned pending task
     }
     logger.info(
       { provider: hedgeStep.providerId, modelId: hedgeStep.modelId },
-      'Primary exceeded hedge delay — firing alternate'
+      'Primary exceeded hedge delay â€” firing alternate'
     );
     let executorEntered = false;
     const slotId = `${hedgeStep.providerId}:${requestId}:hedge`;
@@ -1438,7 +1438,7 @@ export async function executeWithHedging(
   // Hedge fired and failed: apply the standard failure bookkeeping so the
   // losing alternate is demoted like any other failed candidate, then let the
   // (already-running) primary outcome decide. A settled-but-unsettleable lease
-  // is not a failure of the alternate — surface it instead of demoting it.
+  // is not a failure of the alternate â€” surface it instead of demoting it.
   if (isTerminalRoutingError(winner.error)) throw winner.error;
   // Tenant admission is not evidence about shared upstream readiness. The
   // canonical wrapper can also refuse admission after executor entry.
@@ -1452,7 +1452,7 @@ export async function executeWithHedging(
   return await bounded(() => primaryAttempt.then((outcome) => {
     if (outcome.kind === 'primary') return outcome.response;
     if (outcome.kind === 'primary-failed' && isTerminalRoutingError(outcome.error)) throw outcome.error;
-    // Primary ALSO failed — hand the whole thing to the sequential chain.
+    // Primary ALSO failed â€” hand the whole thing to the sequential chain.
     return executeWithFallback(plan, request, executor, sharedOptions);
   }));
   } finally {
@@ -1485,7 +1485,7 @@ export async function executeWithMultiBindingFallback(
   const budgetMs = options?.globalTimeoutMs ?? Math.min(plan.timeoutMs ?? 12_000, 30_000);
   const deadlineAt = options?.deadlineAt ?? (budgetMs > 0 ? Date.now() + budgetMs : 0);
   const sharedOptions = { ...options, deadlineAt };
-  // No multi-binding config — delegate to standard fallback
+  // No multi-binding config â€” delegate to standard fallback
   if (!bindings || !bindings.crossBindingFailover) {
     return executeWithFallback(plan, request, executor, sharedOptions);
   }
