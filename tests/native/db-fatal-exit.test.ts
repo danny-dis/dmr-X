@@ -11,7 +11,22 @@ import { fileURLToPath } from 'node:url';
 // must not be able to turn parent assertion failures into exit0 test results.
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const fixture = fileURLToPath(new URL('./fixtures/db-fatal-child.mjs', import.meta.url));
-const node = process.env.DMRX_NODE_PATH ?? 'C:/Program Files/nodejs/node.exe';
+// Node resolution mirrors the Bun pin below: env wins, then the running
+// Node executable, then a PATH search (children run with a restricted PATH,
+// so a bare `node` does not resolve), then the platform default. A hardcoded
+// Windows path as the only default breaks Linux CI.
+function resolveNodeExecutable(): string {
+  if (process.env.DMRX_NODE_PATH) return process.env.DMRX_NODE_PATH;
+  if (/node(?:\.exe)?$/i.test(process.execPath)) return process.execPath;
+  const exeName = process.platform === 'win32' ? 'node.exe' : 'node';
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    if (!dir) continue;
+    const candidate = join(dir, exeName);
+    if (existsSync(candidate)) return candidate;
+  }
+  return process.platform === 'win32' ? 'C:/Program Files/nodejs/node.exe' : 'node';
+}
+const node: string = resolveNodeExecutable();
 // Mirror tests/unit/mcp-startup-discovery.test.ts: pinned env wins, then the
 // test runner's own Bun executable, then PATH lookup. Requiring an env pin
 // made the native suite fail under a plain `bun test` invocation.
