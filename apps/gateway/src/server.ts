@@ -40,7 +40,7 @@ import { requestIdMiddleware } from './middleware/request-id.middleware.js';
 import { registerSiemForwarding } from './middleware/siem-forward.middleware.js';
 import { threeDRoutes } from './routes/3d.routes.js';
 import { banditRoutes } from './routes/bandit.routes.js';
-import { adminRoutes, loadActiveProviderCredential, loadAllActiveProviderKeys } from './routes/admin.routes.js';
+import { adminRoutes, loadAllActiveProviderKeys } from './routes/admin.routes.js';
 import { mcpAdminRoutes, connectPersistedMcpServers } from './routes/mcp-admin.routes.js';
 import { a2aProxyRoutes } from './routes/a2a-proxy.routes.js';
 import { agenticRoutes } from './routes/agentic.routes.js';
@@ -903,7 +903,7 @@ void (async () => {
   // cascaded into zero routable candidates and a permanent 503. Operators
   // expect keys in .env to "just work"; this step makes that true by
   // upserting a Default key row for every provider whose catalog envKey is set.
-  // Idempotent: it leaves existing active keys (and manually-added ones) alone.
+  // Bootstrap only: any existing vault row (including disabled) is authoritative.
   const seedEnvKeysToProviderKeys = (db: ReturnType<typeof getDb>): number => {
     let seeded = 0;
     for (const template of PROVIDER_CATALOG) {
@@ -915,12 +915,12 @@ void (async () => {
         .prepare('SELECT id, name FROM providers WHERE name = ?')
         .get(template.id) as { id: string; name: string } | undefined;
       if (!provider) continue; // provider not registered in DB yet
-      const hasActive = db
+      const hasVault = db
         .prepare(
-          'SELECT 1 FROM provider_keys WHERE provider_id = ? AND is_active = 1 LIMIT 1',
+          'SELECT 1 FROM provider_keys WHERE provider_id = ? LIMIT 1',
         )
         .get(provider.id);
-      if (hasActive) continue; // already keyed — don't overwrite
+      if (hasVault) continue; // Never revive a deliberately disabled vault from env.
       const keyTier: 'free' | 'paid' =
         // Keyless providers are labelled free; keyed ones default to paid.
         template.models.length > 0 && template.models.every((m) => !!m.freeTier)
@@ -938,16 +938,10 @@ void (async () => {
         keyTier,
         encrypt(apiKey),
       );
-      // A fresh key means the provider can route — clear the poisoned
-      // is_healthy=0 that a prior failed health sweep may have left behind.
-      // Also mirror the key's tier onto the denormalised `providers.tier`
-      // column (admin.routes.ts's `recomputeProviderTier` owns this column
-      // for multi-key providers, but isn't reachable from here — this is
-      // the single-key case seedEnvKeysToProviderKeys always produces, so
-      // setting it directly is equivalent and keeps the Dashboard's
-      // free/paid provider counts correct for providers seeded from .env).
+      // Seeding config is not an upstream health observation. Preserve health
+      // and serving-failure history; only initialize the denormalised key tier.
       db.prepare(
-        `UPDATE providers SET is_healthy = 1, consecutive_failures = 0, tier = ?, updated_at = datetime('now') WHERE id = ?`,
+        `UPDATE providers SET tier = ?, updated_at = datetime('now') WHERE id = ?`,
       ).run(keyTier, provider.id);
       seeded++;
       logger.info({ provider: provider.name, envKey }, 'Seeded provider key from .env');
@@ -1048,244 +1042,177 @@ void (async () => {
       // 3) Load all registered providers from DB and initialise adapters
       const registeredProviders = db.prepare('SELECT * FROM providers').all() as any[];
 
-      for (const row of registeredProviders) {
-        const template = PROVIDER_CATALOG.find((t) => t.id === row.name);
-        let config: any;
-        try {
-          config = JSON.parse(row.config || '{}');
-        } catch {
-          config = {};
-        }
-        // Resolve the runtime API key with precedence:
-        //   1. A fresh env var referenced by the row (row.api_key_ref, e.g.
-        //      MISTRAL_API_KEY) — overrides any stale stored value.
-        //   2. The new provider_keys table (migration 015).
-        //   3. The legacy config.apiKey column (older providers).
-        // The env var is FIRST so an operator can rotate/refresh a key in
-        // .env without needing to overwrite the persisted (possibly stale
-        // or revoked) DB value.
-        decryptConfigApiKey(config);
-        // Precedence: fresh env var (row.api_key_ref, e.g. MISTRAL_API_KEY)
-        //  > provider_keys table (migration 015) > legacy config.apiKey.
-        // The env var wins so an operator can rotate/refresh a key in .env
-        // without overwriting a persisted (possibly stale/revoked) DB value.
-        const envKey = row.api_key_ref ? process.env[row.api_key_ref] : undefined;
-        let apiKey =
-          envKey || loadActiveProviderCredential(row.id).apiKey || config.apiKey;
-        if (!apiKey && template?.envKey) {
-          apiKey = process.env[template.envKey];
-        }
-
-        // Register a GenericOpenAIAdapter on demand for OpenAI-compatible rows.
-        // Catalog rows go through `template.apiFormat === 'openai'`. Custom
-        // providers added via the dialog (e.g. tokenrouter) have no catalog
-        // template, so we also accept `adapter_type === 'openai' | 'generic-openai'`
-        // directly. The 'google' provider uses the GenericOpenAIAdapter for the
-        // OpenAI-compatible surface of generativelanguage.googleapis.com, so we
-        // also check for 'google'. Without this, every gateway restart loses the
-        // custom adapter and the next chat request fails with "Adapter not found".
-        const isOpenaiCompatRow =
-          template?.apiFormat === 'openai' ||
-          row.adapter_type === 'openai' ||
-          row.adapter_type === 'generic-openai' ||
-          row.adapter_type === 'google';
-        if (!adapterRegistry.get(row.name) && isOpenaiCompatRow) {
-          const adapter = new GenericOpenAIAdapter(row.name);
-          adapterRegistry.register(adapter);
-        }
-
-        // Register GenericAnthropicAdapter for Anthropic-compatible rows
-        const isAnthropicCompatRow =
-          template?.apiFormat === 'anthropic' ||
-          row.adapter_type === 'anthropic' ||
-          row.adapter_type === 'generic-anthropic';
-        if (!adapterRegistry.get(row.name) && isAnthropicCompatRow && row.adapter_type !== 'anthropic') {
-          const adapter = new GenericAnthropicAdapter(row.name);
-          adapterRegistry.register(adapter);
-        }
-
-        const adapter = adapterRegistry.get(row.name);
-        const baseUrl = row.base_url || template?.baseUrl;
-        const authMethod = row.auth_method || 'api_key';
-
-        // OAuth flow
-        if (authMethod === 'oauth' && row.oauth_access_token && adapter && baseUrl) {
-          let accessToken: string;
+      for (const provider of registeredProviders) {
+        // Same provider-scoped mutation ownership as admin reconciliation. Read
+        // the row/credentials and resolve/register adapters only AFTER acquiring.
+        await withProviderRuntimeOwnership(adapterRegistry, provider.id, async () => {
+          const row = db.prepare('SELECT * FROM providers WHERE id = ?').get(provider.id) as any;
+          if (!row) return;
+          const template = PROVIDER_CATALOG.find((t) => t.id === row.name);
+          let config: any;
           try {
-            accessToken = decrypt(row.oauth_access_token);
+            config = JSON.parse(row.config || '{}');
           } catch {
-            accessToken = row.oauth_access_token; // already plaintext
+            config = {};
+          }
+          // Any vault rows make that vault authoritative, even if none are
+          // active/decryptable. Env/legacy are bootstrap fallbacks only.
+          const hasVault = !!db.prepare(
+            'SELECT 1 FROM provider_keys WHERE provider_id = ? LIMIT 1',
+          ).get(row.id);
+          let pool: string[];
+          if (hasVault) {
+            pool = loadAllActiveProviderKeys(row.id);
+          } else {
+            decryptConfigApiKey(config);
+            const fallback = (row.api_key_ref ? process.env[row.api_key_ref] : undefined)
+              || config.apiKey || (template?.envKey ? process.env[template.envKey] : undefined);
+            pool = fallback ? [fallback] : [];
+          }
+          const apiKey = pool[0] || '';
+
+          // Register a GenericOpenAIAdapter on demand for OpenAI-compatible rows.
+          // Catalog rows go through `template.apiFormat === 'openai'`. Custom
+          // providers added via the dialog (e.g. tokenrouter) have no catalog
+          // template, so we also accept `adapter_type === 'openai' | 'generic-openai'`
+          // directly. The 'google' provider uses the GenericOpenAIAdapter for the
+          // OpenAI-compatible surface of generativelanguage.googleapis.com, so we
+          // also check for 'google'. Without this, every gateway restart loses the
+          // custom adapter and the next chat request fails with "Adapter not found".
+          const isOpenaiCompatRow =
+            template?.apiFormat === 'openai' ||
+            row.adapter_type === 'openai' ||
+            row.adapter_type === 'generic-openai' ||
+            row.adapter_type === 'google';
+          if (!adapterRegistry.peek(row.name) && isOpenaiCompatRow) {
+            const adapter = new GenericOpenAIAdapter(row.name);
+            adapterRegistry.register(adapter);
           }
 
-          if (
-            row.oauth_token_expires_at &&
-            new Date(row.oauth_token_expires_at) < new Date(Date.now() + 60_000)
-          ) {
-            if (row.oauth_refresh_token && template?.oauthConfig) {
-              try {
-                const { OAuthService } = await import('@dmr-x/oauth');
-                const oauthService = new OAuthService();
-                let refreshToken: string;
+          // Register GenericAnthropicAdapter for Anthropic-compatible rows
+          const isAnthropicCompatRow =
+            template?.apiFormat === 'anthropic' ||
+            row.adapter_type === 'anthropic' ||
+            row.adapter_type === 'generic-anthropic';
+          if (!adapterRegistry.peek(row.name) && isAnthropicCompatRow && row.adapter_type !== 'anthropic') {
+            const adapter = new GenericAnthropicAdapter(row.name);
+            adapterRegistry.register(adapter);
+          }
+
+          const adapter = adapterRegistry.peek(row.name);
+          const baseUrl = row.base_url || template?.baseUrl;
+          const authMethod = row.auth_method || 'api_key';
+
+          // OAuth flow
+          if (authMethod === 'oauth' && row.oauth_access_token && adapter && baseUrl) {
+            let accessToken: string;
+            try {
+              accessToken = decrypt(row.oauth_access_token);
+            } catch {
+              accessToken = row.oauth_access_token; // already plaintext
+            }
+
+            if (
+              row.oauth_token_expires_at &&
+              new Date(row.oauth_token_expires_at) < new Date(Date.now() + 60_000)
+            ) {
+              if (row.oauth_refresh_token && template?.oauthConfig) {
                 try {
-                  refreshToken = decrypt(row.oauth_refresh_token);
-                } catch {
-                  refreshToken = row.oauth_refresh_token;
+                  const { OAuthService } = await import('@dmr-x/oauth');
+                  const oauthService = new OAuthService();
+                  let refreshToken: string;
+                  try {
+                    refreshToken = decrypt(row.oauth_refresh_token);
+                  } catch {
+                    refreshToken = row.oauth_refresh_token;
+                  }
+                  const newTokens = await oauthService.refreshAccessToken(
+                    template.oauthConfig,
+                    refreshToken,
+                  );
+                  accessToken = newTokens.accessToken;
+                  const encAccess = encrypt(newTokens.accessToken);
+                  const encRefresh = newTokens.refreshToken
+                    ? encrypt(newTokens.refreshToken)
+                    : row.oauth_refresh_token;
+                  db.prepare(
+                    `UPDATE providers SET oauth_access_token = ?, oauth_refresh_token = ?, oauth_token_expires_at = ?, updated_at = datetime('now') WHERE id = ?`,
+                  ).run(
+                    encAccess,
+                    encRefresh,
+                    newTokens.expiresAt?.toISOString() || null,
+                    row.id,
+                  );
+                  logger.info({ providerId: row.name }, 'Refreshed OAuth token on startup');
+                } catch (err) {
+                  logger.warn(
+                    { providerId: row.name, err },
+                    'Failed to refresh OAuth token on startup',
+                  );
                 }
-                const newTokens = await oauthService.refreshAccessToken(
-                  template.oauthConfig,
-                  refreshToken,
-                );
-                accessToken = newTokens.accessToken;
-                const encAccess = encrypt(newTokens.accessToken);
-                const encRefresh = newTokens.refreshToken
-                  ? encrypt(newTokens.refreshToken)
-                  : row.oauth_refresh_token;
-                db.prepare(
-                  `UPDATE providers SET oauth_access_token = ?, oauth_refresh_token = ?, oauth_token_expires_at = ?, updated_at = datetime('now') WHERE id = ?`,
-                ).run(
-                  encAccess,
-                  encRefresh,
-                  newTokens.expiresAt?.toISOString() || null,
-                  row.id,
-                );
-                logger.info({ providerId: row.name }, 'Refreshed OAuth token on startup');
-              } catch (err) {
-                logger.warn(
-                  { providerId: row.name, err },
-                  'Failed to refresh OAuth token on startup',
-                );
               }
             }
-          }
 
-          try {
-            await adapterRegistry.initialize(row.name, {
-              baseUrl,
-              accessToken,
-              authMethod: 'oauth',
-            });
-            logger.info({ providerId: row.name }, 'Initialized adapter with OAuth token');
-          } catch (err) {
-            logger.warn(
-              { providerId: row.name, err },
-              'Failed to initialize adapter with OAuth token',
-            );
-          }
-          continue;
-        }
-
-        // API-key flow
-        if (adapter && baseUrl && (apiKey || !template?.envKey)) {
-          if (!apiKey && template?.envKey) {
-            // A provider that REQUIRES a key resolved to none. Surface this
-            // loudly instead of letting requests silently 401/502 upstream.
-            logger.warn(
-              {
-                providerId: row.name,
-                expectedEnvVar: template.envKey,
-              },
-              `No API key resolved for keyed provider — set ${template.envKey} in .env or add a key via the admin UI. Requests will fail auth until then.`,
-            );
-          }
-          try {
-            await adapterRegistry.initialize(row.name, {
-              baseUrl,
-              apiKey: apiKey || '',
-            });
-            // Hand the adapter the FULL vault pool so it can rotate when one
-            // free-tier key is exhausted. initialize() only ever receives a
-            // single credential, so without this every extra key an operator
-            // stored sat unused and a 429 failed the request outright.
-            const pool = loadAllActiveProviderKeys(row.id);
-            const withEnvFirst = apiKey && !pool.includes(apiKey) ? [apiKey, ...pool] : pool;
-            if (withEnvFirst.length > 1) {
-              const setKeys = (adapter as { setKeys?: (k: string[]) => void }).setKeys;
-              if (typeof setKeys === 'function') {
-                setKeys.call(adapter, withEnvFirst);
-                logger.info(
-                  { providerId: row.name, keyCount: withEnvFirst.length },
-                  'Loaded multi-key rotation pool from provider vault',
-                );
-              }
+            try {
+              await adapterRegistry.initialize(row.name, {
+                baseUrl,
+                accessToken,
+                authMethod: 'oauth',
+              });
+              logger.info({ providerId: row.name }, 'Initialized adapter with OAuth token');
+            } catch (err) {
+              logger.warn(
+                { providerId: row.name, err },
+                'Failed to initialize adapter with OAuth token',
+              );
             }
-            logger.info({ providerId: row.name }, 'Initialized adapter from DB/Env');
-          } catch (err) {
-            logger.warn(
-              { providerId: row.name, err },
-              'Failed to initialize adapter on startup',
-            );
+            return;
           }
-        }
-      }
 
-      // 4) Re-activate ALL models that were incorrectly deactivated by
-      //    the old health check logic. The `available_only` filter in
-      //    /admin/models handles key-based visibility, so is_active
-      //    should only reflect intentional user/registry decisions.
-      // Only revive models belonging to providers that live discovery could
-      // NOT reach. Discovery is authoritative for providers it can list: it
-      // reactivates what upstream still serves and deactivates what it does
-      // not. A blanket `is_active = 1` here ran after discovery and undid that
-      // every boot, resurrecting model ids the provider had removed.
-      try {
-        const reactivated = db.prepare(
-          `UPDATE model_profiles SET is_active = 1, updated_at = datetime('now')
-           WHERE is_active = 0
-             AND provider_id NOT IN (
-               SELECT DISTINCT provider_id FROM model_profiles
-               WHERE is_active = 1
-             )`
-        ).run();
-        if (reactivated.changes > 0) {
-          logger.info({ count: reactivated.changes }, 'Re-activated models for providers discovery could not reach');
-        }
-      } catch (err) {
-        logger.warn({ err }, 'Failed to re-activate models during background init');
-      }
-
-      // 5) Activate models for providers that have keys (or are keyless)
-      try {
-        const allProviders = db
-          .prepare(
-            `SELECT id, name, config, is_healthy, auth_method, oauth_access_token FROM providers`,
-          )
-          .all() as any[];
-        for (const p of allProviders) {
-          const cfg = JSON.parse(p.config || '{}');
-          const template = PROVIDER_CATALOG.find((t) => t.id === p.name);
-          const needsNoKey = template?.envKey === '';
-          // A provider has a usable key if its envKey resolves to a non-empty
-          // value (set in process.env) or it is keyless by design.
-          const hasKey = !!template?.envKey && !!process.env[template.envKey];
-          const keyConfigured = needsNoKey || hasKey;
-
-          // Re-activate providers that are intended to be used (keyless or
-          // keyed) but were previously marked unhealthy by transient
-          // health-check timeouts. Keeping them healthy preserves a large
-          // candidate pool so meta-models like `auto` can spread traffic
-          // across backends instead of funnelling onto a single survivor.
-          // Genuinely-dead providers (revoked keys, hard network failures)
-          // are still caught at request time by the circuit breaker + fallback.
-          if (keyConfigured && !p.is_healthy) {
-            db.prepare(
-              `UPDATE providers SET is_healthy = 1, consecutive_failures = 0, updated_at = datetime('now') WHERE id = ?`,
-            ).run(p.id);
-            logger.info({ provider: p.name, hasKey }, 'Re-activated provider (was transiently unhealthy)');
+          // API-key flow. Always replace the pool, including empty/singleton.
+          // Clear before initialize as well: an initialization failure must not
+          // retain an ambient credential that is outside the authoritative vault.
+          if (adapter) {
+            const setKeys = (adapter as { setKeys?: (k: string[]) => void }).setKeys;
+            if (typeof setKeys === 'function') setKeys.call(adapter, pool);
+            if (!apiKey && template?.envKey) {
+              logger.warn(
+                { providerId: row.name, expectedEnvVar: template.envKey },
+                'No usable API key in the provider vault or bootstrap config',
+              );
+            }
+            try {
+              if (baseUrl) {
+                await adapterRegistry.initialize(row.name, { baseUrl, apiKey });
+              }
+              // initialize() can rebuild a singleton/ambient pool; vault wins last.
+              if (typeof setKeys === 'function') setKeys.call(adapter, pool);
+              logger.info(
+                { providerId: row.name, keyCount: pool.length },
+                'Loaded authoritative provider API-key pool on startup',
+              );
+            } catch (err) {
+              // A partially failed initialize may already have changed the pool.
+              if (typeof setKeys === 'function') setKeys.call(adapter, pool);
+              logger.warn(
+                { providerId: row.name, err },
+                'Failed to initialize adapter on startup',
+              );
+            }
           }
-        }
-      } catch (err) {
-        logger.warn({ err }, 'Failed to activate models during background init');
+        });
       }
+
+      // Persisted model activation/operator curation and provider serving
+      // health survive restart. Missing discovery or configured credentials
+      // are not evidence that an inactive model or unhealthy provider recovered.
 
       // 6) Refresh the candidate set so any newly-registered providers
       //    or model profiles become routable.
       try {
-        const candidates = registryService.getCandidates();
-        router.setCandidates(candidates);
-        logger.info(
-          { count: candidates.length },
-          'Refreshed routing candidates after background init',
-        );
+        // Share the admin publisher's queue, limit preparation and fail-closed
+        // installation. Do not publish a second, unprepared candidate snapshot.
+        await refreshCandidates();
       } catch (err) {
         logger.warn({ err }, 'Failed to refresh candidates after background init');
       }
