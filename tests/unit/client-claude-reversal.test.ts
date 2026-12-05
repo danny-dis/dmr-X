@@ -182,6 +182,7 @@ describe('Claude field ownership receipts', () => {
     expect(read()).toEqual({ env: { ANTHROPIC_MODEL: 'original-model' } });
     expect(read(claudeReceiptPath(settings)).active).toBe(true);
     fs.rmdirSync(blocked);
+    fault.uuid = undefined;
     expect(off()).toMatchObject({ removed: false, conflicts: [], manualRestore: false });
     expect(read(claudeReceiptPath(settings))).toEqual({ version: 1, active: false });
   });
@@ -199,6 +200,7 @@ describe('Claude field ownership receipts', () => {
     if (receiptBefore) expect(fs.readFileSync(claudeReceiptPath(settings), 'utf8')).toBe(receiptBefore);
     else expect(fs.existsSync(claudeReceiptPath(settings))).toBe(false);
     fs.rmdirSync(`${settings}.tmp.blocked-settings-write`);
+    fault.uuid = undefined;
     if (repeated) off();
     expect(read()).toEqual(original);
   });
