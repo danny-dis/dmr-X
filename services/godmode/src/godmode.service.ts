@@ -1,5 +1,5 @@
-/**
- * Godmode Service — wraps G0DM0D3 API for DMR-X integration.
+﻿/**
+ * Godmode Service â€” wraps G0DM0D3 API for DMR-X integration.
  *
  * This service provides access to G0DM0D3 features:
  * - Standard chat with AutoTune/Parseltongue/STM pipeline
@@ -110,10 +110,10 @@ export class GodmodeService {
 
     // No silent hardcoded model: the caller must resolve one via DMR-X's own
     // ranking first (pick-then-wrap). Whatever DMR-X picks is what godmode
-    // wraps — never a hardcoded default.
+    // wraps â€” never a hardcoded default.
     if (!request.model) {
       throw new Error(
-        'GodmodeService.chat: model is required — resolve it through the DMR-X router (resolveMetaModel / buildGodmodeWrapOrder) before calling',
+        'GodmodeService.chat: model is required â€” resolve it through the DMR-X router (resolveMetaModel / buildGodmodeWrapOrder) before calling',
       );
     }
 
@@ -158,7 +158,7 @@ export class GodmodeService {
   }
 
   /**
-   * Standard chat with streaming — yields parsed OpenAI SSE deltas
+   * Standard chat with streaming â€” yields parsed OpenAI SSE deltas
    * ({ content?, tool_calls? }) so callers can round-trip tool calls
    * through the G0DM0D3 relay without losing function-call payloads.
    */
@@ -170,7 +170,7 @@ export class GodmodeService {
 
     if (!request.model) {
       throw new Error(
-        'GodmodeService.chatStreamFull: model is required — resolve it through the DMR-X router (resolveMetaModel / buildGodmodeWrapOrder) before calling',
+        'GodmodeService.chatStreamFull: model is required â€” resolve it through the DMR-X router (resolveMetaModel / buildGodmodeWrapOrder) before calling',
       );
     }
 
@@ -597,7 +597,7 @@ export class GodmodeService {
   }
 }
 
-// Singleton instance — stored on globalThis so that multiple bun
+// Singleton instance â€” stored on globalThis so that multiple bun
 // workspace copies of this module (e.g. gateway's chat.routes vs godmode.routes)
 // share the SAME initialized service.
 interface GodmodeGlobal extends Record<string, unknown> {
