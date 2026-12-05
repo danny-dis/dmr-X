@@ -397,6 +397,9 @@ async function* runAccountedStream(
   options: AccountedStreamOptions,
   accounted: boolean,
 ): AsyncGenerator<StreamChunk> {
+  // Stream callers may pass a different transport signal than request.signal.
+  const signal = options.signal ?? options.request.signal;
+  signal?.throwIfAborted();
   if (!accounted) {
     const source = await options.factory();
     yield* source;
@@ -406,12 +409,12 @@ async function* runAccountedStream(
   const boundary = options.boundary as InferenceAccountingBoundary;
   const startedAt = Date.now();
   // begin BEFORE the factory: a denied reservation must never open the upstream.
-  const lease = await beginOrThrow(boundary, {
+  const lease = await awaitUndispatchedAdmission(beginOrThrow(boundary, {
     tenantId: options.tenantId ?? tenantIdOf(options.request),
     providerId: options.providerId,
     modelId: options.modelId,
     request: options.request,
-  });
+  }), signal);
 
   const state: StreamAccountingState = { sawDone: false, content: [], toolCallFrames: 0 };
   let failure: unknown;
@@ -454,6 +457,10 @@ async function* runAccountedStream(
 
   let sourceIterator: AsyncIterator<StreamChunk> | undefined;
   try {
+    // A lease won just as cancellation fired: release it in our existing
+    // finalizer without opening a transport. Started iteration still owns and
+    // awaits its cleanup; only undispatched admission is abandoned above.
+    signal?.throwIfAborted();
     const source = await options.factory();
     sourceIterator = source[Symbol.asyncIterator]();
     while (true) {

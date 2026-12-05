@@ -1,4 +1,5 @@
-import { ValidationError, ProviderUnavailableError, type UnifiedRequest } from '@dmr-x/core';
+import { ValidationError, ProviderError, ProviderUnavailableError, type UnifiedRequest } from '@dmr-x/core';
+import { getDb } from '@dmr-x/db';
 import type { RateLimitService, QuotaService } from '@dmr-x/quota';
 import { getMetaModel, assertValidOutput, validateOutputContract, type Router } from '@dmr-x/router';
 import { generateRequestId, logger } from '@dmr-x/utils';
@@ -10,6 +11,8 @@ import { GodmodeControlsSchema, godmodeRequestOptions, type GodmodeRouteOptions 
 import { parseQualityTarget } from '../utils/quality-target.js';
 import { parseProviderPreferencesHeader } from '../utils/provider-preferences.js';
 import { writeStreamingFrame } from '../lib/streaming-lifecycle.js';
+import { createGatewayAdapterExecutor } from '../lib/adapter-executor.js';
+import { createModelOutputLimitResolver } from '../lib/model-output-limit.js';
 import { resolveServedProviderId } from '../utils/served-provider.js';
 import { compressionService } from '../services/compression.js';
 import { parseCompressionHeader, compressionControlEnabled } from '../services/compression-control.js';
@@ -100,6 +103,13 @@ const ChatRequestSchema = z.object({  model: z.string(),
 });
 
 export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteOptions = {}): Promise<void> {
+  // Use the buffered serving policy, not a second streaming cap calculation.
+  // Resolve the live catalog lazily, on every prepare/revalidation. The local
+  // factory always supplies prepare: this is not an optional server hook.
+  const prepareStreamRequest = createGatewayAdapterExecutor(
+    (providerId) => (server as any).getAdapter(providerId),
+    (providerId, modelId) => createModelOutputLimitResolver(getDb())(providerId, modelId),
+  ).prepare!;
   const godmodeOnly = options.godmodeOnly === true;
   const schema = godmodeOnly ? ChatRequestSchema.extend({
     ...GodmodeControlsSchema.shape,
@@ -789,7 +799,11 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
         const collectedContent: string[] = [];
 
         try {
-          const routedRequest = { ...unifiedRequest, model: candidate.modelId };
+          // Each candidate starts from the ORIGINAL caller bound. The transport
+          // controller also owns pre-dispatch cancellation, not just iteration.
+          const routedRequest = prepareStreamRequest(candidate.providerId, candidate.modelId, {
+            ...unifiedRequest, model: candidate.modelId, signal: controller.signal,
+          });
           (request as any).metrics = {
             providerId: candidate.providerId,
             modelId: candidate.modelId,
@@ -843,7 +857,10 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
             requestId,
             signal: controller.signal,
             factory: () => boundedProviderStream(
-              adapter.executeStream(routedRequest, { signal: controller.signal }),
+              adapter.executeStream(
+                prepareStreamRequest(candidate.providerId, candidate.modelId, routedRequest),
+                { signal: controller.signal },
+              ),
               ttftMs,
               upstreamTimeoutMs,
               fallbackDeadline,
@@ -1006,6 +1023,15 @@ export async function chatRoutes(server: FastifyInstance, options: GodmodeRouteO
           }
           break;
         } catch (streamError) {
+          // Only selected-model request-validation failures are terminal here.
+          // Do not replay bad metadata or penalize provider health; unrelated
+          // upstream 400/422 handling retains its existing behavior.
+          if (streamError instanceof ProviderError && streamError.details?.requestValidation === true) {
+            lastStreamError = streamError;
+            (request as any).metrics = (request as any).metrics || {};
+            (request as any).metrics.errorCode = 'request_validation';
+            break;
+          }
           // Inference-lease accounting failure: the upstream already ran (and
           // may already have answered), so failing over would spend a SECOND
           // generation on top of one that consumed capacity. The accounting
