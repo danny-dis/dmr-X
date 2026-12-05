@@ -82,7 +82,7 @@ jobs:
           set -euo pipefail
           stage="$(mktemp -d)"
           tar -xzf apps/gateway/dist/release/dmrx-linux-x64.tar.gz -C "$stage"
-          DMRX_LOCAL_MODE=true DMRX_MCP_AUTOSTART=false DMRX_GODMODE_AUTOSTART=false DMRX_DATA_DIR="$stage/data" DMRX_UI_DIR="$stage/public" PORT=47921 "$stage/dmrx-linux-x64" > "$stage/gateway.log" 2>&1 &
+          DMRX_LOCAL_MODE=true DMRX_ALLOW_LOCAL_MODE=true DMRX_CORS_ORIGIN=http://127.0.0.1:47921 DMRX_ADMIN_API_KEY=release-smoke-admin-key-not-secret DMRX_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 DMRX_MCP_AUTOSTART=false DMRX_GODMODE_AUTOSTART=false DMRX_DATA_DIR="$stage/data" DMRX_UI_DIR="$stage/public" PORT=47921 "$stage/dmrx-linux-x64" > "$stage/gateway.log" 2>&1 &
           pid=$!
           trap 'kill -TERM "$pid" 2>/dev/null || true; cat "$stage/gateway.log"' EXIT
           ready=false
@@ -158,7 +158,7 @@ jobs:
         run: |
           set -euo pipefail
           for image in "$NODE_IMAGE" "$BINARY_IMAGE"; do
-            id=$(docker run -d -p 127.0.0.1:47922:3000 -e DMRX_LOCAL_MODE=true -e DMRX_MCP_AUTOSTART=false -e DMRX_GODMODE_AUTOSTART=false "$image")
+            id=$(docker run -d -p 127.0.0.1:47922:3000 -e DMRX_LOCAL_MODE=true -e DMRX_ALLOW_LOCAL_MODE=true -e DMRX_CORS_ORIGIN=http://127.0.0.1:47922 -e DMRX_ADMIN_API_KEY=release-smoke-admin-key-not-secret -e DMRX_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 -e DMRX_MCP_AUTOSTART=false -e DMRX_GODMODE_AUTOSTART=false "$image")
             trap 'docker logs "$id"; docker rm -f "$id"' EXIT
             ready=false
             for i in $(seq 1 60); do
