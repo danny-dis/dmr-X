@@ -1,8 +1,6 @@
-import { PrometheusExporter } from '@opentelemetry/exporter-prometheus';
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { resourceFromAttributes } from '@opentelemetry/resources';
-import type { MetricReader } from '@opentelemetry/sdk-metrics';
-import { NodeSDK } from '@opentelemetry/sdk-node';
+import type { PrometheusExporter } from '@opentelemetry/exporter-prometheus';
+import type { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import type { NodeSDK } from '@opentelemetry/sdk-node';
 // ATTR_SERVICE_NAME was added in semantic-conventions 1.27+;
 // fall back to the literal string for older versions.
 const ATTR_SERVICE_NAME = 'service.name' as const;
@@ -65,6 +63,9 @@ export interface TelemetryConfig {
 export class TelemetryService {
   private sdk: NodeSDK | null = null;
   private prometheusExporter: PrometheusExporter | null = null;
+  private traceExporter: OTLPTraceExporter | null = null;
+  private startOperation: Promise<void> | null = null;
+  private stopOperation: Promise<void> | null = null;
   private readonly config: Required<TelemetryConfig>;
   private started = false;
 
@@ -87,47 +88,67 @@ export class TelemetryService {
    * own HTTP server exposing /metrics for scraping.
    */
   async start(): Promise<void> {
-    if (this.started) {
-      logger.warn('TelemetryService already started');
-      return;
+    // Own lifecycle operations before the first import/await. A start during
+    // shutdown belongs to the next generation, not the retiring SDK.
+    if (this.stopOperation) {
+      await this.stopOperation;
+      return this.start();
     }
+    if (this.startOperation) return this.startOperation;
+    if (this.started) return;
 
-    const resource = resourceFromAttributes({
-      [ATTR_SERVICE_NAME]: this.config.serviceName,
-    });
-
-    // Prometheus exporter -- starts its own HTTP server automatically
-    if (this.config.enableMetrics) {
-      this.prometheusExporter = new PrometheusExporter({
-        port: this.config.metricsPort,
-        endpoint: this.config.metricsPath,
-      });
-      logger.info(
-        { port: this.config.metricsPort, path: this.config.metricsPath },
-        'Prometheus metrics exporter started'
-      );
-    }
-
-    // OTLP trace exporter
-    const traceExporter = this.config.enableTracing
-      ? new OTLPTraceExporter({ url: this.config.otlpEndpoint })
-      : undefined;
-
-    if (traceExporter) {
-      logger.info({ endpoint: this.config.otlpEndpoint }, 'OTLP trace exporter initialized');
-    }
-
-    const metricReader: MetricReader | undefined = this.prometheusExporter ?? undefined;
-    this.sdk = new NodeSDK({
-      resource,
-      traceExporter,
-      metricReader,
-    });
-
-    this.sdk.start();
-    this.started = true;
-
-    logger.info('TelemetryService started');
+    this.startOperation = Promise.resolve().then(async () => {
+      if (!this.config.enableMetrics && !this.config.enableTracing) {
+        // Keep the started/record/shutdown API contract without loading an SDK.
+        this.started = true;
+        return;
+      }
+      // Resolve all dependencies before allocating any resources.
+      const [{ NodeSDK }, { resourceFromAttributes }, prometheus, otlp] = await Promise.all([
+        import('@opentelemetry/sdk-node'),
+        import('@opentelemetry/resources'),
+        this.config.enableMetrics ? import('@opentelemetry/exporter-prometheus') : undefined,
+        this.config.enableTracing ? import('@opentelemetry/exporter-trace-otlp-http') : undefined,
+      ]);
+      // SDK cleanup and partial-initialization rollback share each exporter's
+      // actual shutdown, including its rejection. Never dispose one twice.
+      const own = <T extends { shutdown(): Promise<void> }>(exporter: T): T => {
+        const shutdown = exporter.shutdown.bind(exporter);
+        let pending: Promise<void> | undefined;
+        exporter.shutdown = () => pending ??= Promise.resolve().then(shutdown);
+        return exporter;
+      };
+      try {
+        if (prometheus) {
+          this.prometheusExporter = own(new prometheus.PrometheusExporter({
+            port: this.config.metricsPort,
+            endpoint: this.config.metricsPath,
+            preventServerStart: true,
+          }));
+        }
+        if (otlp) {
+          this.traceExporter = own(new otlp.OTLPTraceExporter({ url: this.config.otlpEndpoint }));
+        }
+        this.sdk = new NodeSDK({
+          resource: resourceFromAttributes({ [ATTR_SERVICE_NAME]: this.config.serviceName }),
+          // Undefined invokes SDK environment/default exporters. Empty arrays
+          // explicitly suppress disabled signals and unconfigured OTLP logs.
+          metricReaders: this.prometheusExporter ? [this.prometheusExporter] : [],
+          ...(this.traceExporter ? { traceExporter: this.traceExporter } : { spanProcessors: [] }),
+          logRecordProcessors: [],
+        });
+        this.sdk.start();
+        // Bind failures are initialization failures; shutdown must join bind.
+        await this.prometheusExporter?.startServer();
+        this.started = true;
+        logger.info('TelemetryService started');
+      } catch (error) {
+        try { await this.releaseResources(); }
+        catch (cleanupError) { logger.warn({ err: cleanupError }, 'Telemetry initialization rollback failed'); }
+        throw error;
+      }
+    }).finally(() => { this.startOperation = null; });
+    return this.startOperation;
   }
 
   /**
@@ -135,20 +156,31 @@ export class TelemetryService {
    * metrics and traces.
    */
   async shutdown(): Promise<void> {
-    if (!this.started) {
-      return;
-    }
+    if (this.stopOperation) return this.stopOperation;
+    this.stopOperation = Promise.resolve().then(async () => {
+      // Preserve the start caller's original failure; rollback owns cleanup.
+      try { await this.startOperation; } catch { /* initialization rolled back */ }
+      await this.releaseResources();
+    }).finally(() => { this.stopOperation = null; });
+    return this.stopOperation;
+  }
 
-    logger.info('Shutting down TelemetryService');
-
-    if (this.sdk) {
-      await this.sdk.shutdown();
-      this.sdk = null;
-    }
-
+  private async releaseResources(): Promise<void> {
+    const sdk = this.sdk, prometheus = this.prometheusExporter, trace = this.traceExporter;
+    this.sdk = null;
     this.prometheusExporter = null;
+    this.traceExporter = null;
     this.started = false;
-    logger.info('TelemetryService shut down');
+    const results: PromiseSettledResult<void>[] = [];
+    // Flush through the SDK first, then close resources it did not acquire.
+    // One failed provider must not abandon the remaining exporters/listeners.
+    if (sdk) results.push(...await Promise.allSettled([Promise.resolve().then(() => sdk.shutdown())]));
+    results.push(...await Promise.allSettled([
+      Promise.resolve().then(() => prometheus?.shutdown()),
+      Promise.resolve().then(() => trace?.shutdown()),
+    ]));
+    const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+    if (failure) throw failure.reason;
   }
 
   /**
