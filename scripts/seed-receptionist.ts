@@ -2,7 +2,7 @@
  * Seed the __receptionist system agent definition if not present.
  * Run with: bun run scripts/seed-receptionist.ts
  */
-import { initDb, getDb } from '@dmr-x/db';
+import { initDb, getDb } from '../packages/db/src/client.js';
 
 await initDb();
 

@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle } from 'lucide-react';
+import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -83,6 +84,7 @@ export function AgentForm({
   onCancel: () => void;
 }) {
   const mcpTools = useMcpTools();
+  const [starterApplied, setStarterApplied] = useState(false);
 
   const {
     register,

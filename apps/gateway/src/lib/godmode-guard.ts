@@ -243,6 +243,8 @@ export interface GodmodeWrapArgs {
   /** OpenAI-format tool definitions to round-trip through the wrap. */
   tools?: any[];
   tool_choice?: any;
+  /** Remaining caller budget, including readiness and all nonstream attempts. */
+  timeoutMs?: number;
   /** Allowlisted pipeline controls for explicit GODMODE endpoints. */
   requestOptions?: Partial<GodmodeChatRequest>;
 }
@@ -271,8 +273,17 @@ export interface GodmodeWrapResult {
  */
 export async function wrapViaGodmode(
   args: GodmodeWrapArgs,
+  now: () => number = () => performance.now(),
 ): Promise<GodmodeWrapResult> {
   const { requestId, messages, model, temperature, maxTokens, topP, candidates, costFilter, tools, tool_choice } = args;
+  const serverTimeoutMs = Number.parseInt(process.env.DMRX_REQUEST_TIMEOUT || '300000', 10);
+  const wrapTimeoutMs = Math.min(
+    Number.isFinite(serverTimeoutMs) && serverTimeoutMs > 0 ? serverTimeoutMs : 300000,
+    args.timeoutMs ?? Infinity,
+    args.requestOptions?.timeoutMs ?? Infinity,
+  );
+  const deadline = now() + wrapTimeoutMs;
+  const attemptTimeoutMs = Math.min(120000, wrapTimeoutMs * 0.45);
   const wrapOrder = buildWrapOrderForModel(model, candidates, costFilter);
   logger.info(
     { requestId, model, primary: wrapOrder[0], wrapOrder },
@@ -301,11 +312,17 @@ export async function wrapViaGodmode(
   let wrapErr: unknown;
   let usedModel: string | undefined;
   for (const wrapModel of wrapOrder) {
+    const remainingMs = deadline - now();
+    if (!(remainingMs > 0)) {
+      wrapErr = new Error('godmode wrap caller deadline exhausted');
+      break;
+    }
     try {
       const attempt = await godmode.chat({
         ...args.requestOptions,
         messages,
         model: wrapModel,
+        timeoutMs: Math.min(attemptTimeoutMs, remainingMs),
         temperature,
         max_tokens: maxTokens,
         top_p: topP,

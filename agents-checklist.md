@@ -47,6 +47,28 @@
 
 | jack-readiness-dependency-candidate | Patch known dependency advisories in isolated manifest/lockfile only; review generated catalog | Jack | In Progress | Root override pins and Bun lockfile-only; shared node_modules/daily tree untouched. No commit/push. |
 
+| ISHTAR-TYPECHECK-CLOSEOUT-20261014 | Continue root TypeScript repair, broader test gates and owned-test-instance inventory | Ishtar + scoped investigation/review workers | ⛔ Verified partial closeout; remaining gates open | Root233→229→53 with stable source and no new exclusions:4 Vitest config fixes +176 restored vendor-dependency errors. Only2 owned config source files changed; Node22 locked vendor install ignored lifecycle scripts and root manifest/lock unchanged. Rechecks76 runtime/20 adversarial/7 Cohere/68 routing/32 MCP pass; vendor17pass after bounded deadline retry (initial16pass/1 slow-import failure). Three exact owned edge-test instances paused/read back; queue0/0, both daily health200. Five staged docs/unrelated source preserved; no commit/push/restart/deletion. Full unit900s timeout,53 script/test/module diagnostics and fresh GitNexus gate remain open; own index attempts stopped under CPU/RAM contention, other agents untouched. Evidence:reports/ishtar-typecheck-closeout/REPORT.md. |
+
+| ISHTAR-REMAINING-TYPES-20261014 | Fix all remaining53 root compiler diagnostics and verify unchanged broad scope | Ishtar + strictly scoped workers | 🔄 In Progress | Own gateway integration response contracts, legacy MCP verification scripts, remaining utility-script/config/dependency resolution faults. Preserve unrelated staged/dirty edits, ignored vendor source and daily services. No exclusions, type suppressions, push or destructive cleanup. |
+
+## Jack gateway/router reliability and efficiency — 2026-10-15
+
+| JACK-GATEWAY-FREE-20261015 | Bounded real free-only gateway/router tests, reproduced reliability fixes and measured efficiency | Jack | 🔄 In Progress | Preserve all existing dirty/staged work and other ownership. Own new reports/jack-gateway-free-20261015, focused regressions and only impact-reviewed gateway/router fixes. No paid inference, public deployment, destructive cleanup, default/key changes or push. |
+
+## Charlie readiness closure — 2026-10-19
+
+| CHARLIE-READINESS-20261019 | Incremental closure of audited release gaps; pinned-runtime verification, impact checks, then reviewed reliability/client/UI slices | Charlie | 🔄 In Progress | User approved starting implementation. Preserve staged/dirty work and other lane ownership. No paid inference, global runtime replacement, daily restart, public deployment, commit or push. Start isolated runtime verification; do not edit existing symbols without impact. Evidence: reports/charlie-readiness-20261019/. |
+
+## Charlie real-client acceptance
+
+| CHARLIE-CLIENT-ACCEPTANCE-20261019 | Verify actual Claude setup → file-read tool → streamed response → off, then address remaining client setup gaps | Charlie | 🔄 In Progress | Prior completed fixes committed as a43f8d6 and 305d996. Own reports/charlie-readiness-20261019/client-acceptance/ and isolated scratch probes only until a new defect is reproduced and impact-reviewed. Free-only gateway calls; no real client settings/default changes, paid inference, service restart or push. Preserve five staged research documents and other lanes. OpenCode modern-schema setup remains a separate next repair; current JSONC user settings untouched. |
+
+## Charlie next-release consolidation — 2026-10-21
+
+| ID | Task | Assigned To | Status | Notes |
+|---|---|---|---|---|
+| CHARLIE-RELEASE-NEXT-20261021 | Finish branch/stash/worktree intents, qualify next release, commit/merge/push and retain one lean canonical worktree | Charlie | In Progress | User authorized full consolidation and Git publication. Candidate ../DMR-X-release-next (release/next-20261021, starting d047499). Recovery ../DMR-X-recovery/release-next-20261021/. Root/legacy trees preserved. Full checks, review, remote SHA and CI pending; package/public release not implied by Git push. |
+
 ## Status Legend
 - â˜ Pending
 - ðŸ”„ In Progress

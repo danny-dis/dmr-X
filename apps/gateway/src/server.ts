@@ -48,6 +48,9 @@ import { anthropicRoutes } from './routes/anthropic.routes.js';
 import { audioSeparationRoutes } from './routes/audio-separation.routes.js';
 import { audioRoutes } from './routes/audio.routes.js';
 import { chatRoutes } from './routes/chat.routes.js';
+import { responsesRoutes } from './routes/responses.routes.js';
+import { registerAgentTeamRoutes } from './routes/agent-team.routes.js';
+import { agentSessionSharingRoutes } from './routes/agent-session-sharing.routes.js';
 import { embeddingsRoutes } from './routes/embeddings.routes.js';
 import { imagesRoutes } from './routes/images.routes.js';
 import { modelsRoutes } from './routes/models.routes.js';
@@ -67,6 +70,7 @@ import { agentRoutes } from './routes/agent.routes.js';
 import { registerSkillRoutes } from './routes/skill.routes.js';
 import { registerJobRoutes } from './routes/job.routes.js';
 import { jobQueue } from './lib/job-queue.js';
+import { createCandidatePublisher } from './lib/candidate-publication.js';
 import { agentChatRoutes } from './routes/agent-chat.routes.js';
 import { agentDispatchRoutes } from './routes/agent-dispatch.routes.js';
 import { createAgentConcurrencyGuard } from './middleware/agent-concurrency.middleware.js';
@@ -423,11 +427,9 @@ export async function createServer() {
   }
 
   // Expose candidate refresh for admin routes (after provider activation/key updates)
-  server.decorate('refreshCandidates', async () => {
-    try {
-      const candidates = await registryService.getCandidates();
-      router.setCandidates(candidates);
-
+  const refreshCandidates = createCandidatePublisher({
+    load: () => registryService.getCandidates(),
+    prepare: candidates => {
       // Refresh rate limit configs from updated model_profiles
       for (const candidate of candidates) {
         const hasRateLimits =
@@ -449,12 +451,14 @@ export async function createServer() {
       // Learned limits (from live 429/413 errors) take precedence over catalog
       // limits — they are the empirically observed ceilings.
       getRateLimitService().mergeLearnedLimits();
-
+    },
+    install: candidates => {
+      router.setCandidates(candidates);
       logger.info({ count: candidates.length }, 'Refreshed routing candidates');
-    } catch (err) {
-      logger.warn({ err }, 'Failed to refresh routing candidates');
-    }
+    },
+    onFailure: () => logger.warn('Failed to refresh routing candidates'),
   });
+  server.decorate('refreshCandidates', refreshCandidates);
 
   // Start health checker — delay initial run to allow all adapters (including
   // those loaded from DB and auto-registered) to fully initialise.
@@ -527,7 +531,9 @@ export async function createServer() {
         logger.info({ merged }, 'Free-tier re-verification: re-merged learned rate limits');
       }
       // Re-seed catalog configs + re-merge learned limits (idempotent).
-      (server as any).refreshCandidates?.();
+      void refreshCandidates().catch(() => {
+        logger.warn('Free-tier candidate refresh failed (non-fatal)');
+      });
     } catch (err) {
       logger.warn({ err }, 'Free-tier re-verification tick failed (non-fatal)');
     }
@@ -695,6 +701,7 @@ void (async () => {
 
 // Routes
    await server.register(chatRoutes, { prefix: '/v1' });
+   await server.register(responsesRoutes);
    await server.register(anthropicRoutes, { prefix: '/v1' });
    await server.register(geminiRoutes, { prefix: '/v1' });
    // Google-native Gemini paths (/v1beta/models/<model>:generateContent).
@@ -742,6 +749,8 @@ void (async () => {
     await server.register(registerSkillRoutes, { prefix: '/v1' });
     logger.info('Registering route: jobRoutes');
     await server.register(registerJobRoutes, { prefix: '/v1' });
+    await server.register(registerAgentTeamRoutes, { prefix: '/v1' });
+    await server.register(agentSessionSharingRoutes, { prefix: '/v1' });
     logger.info('Registering route: agentChatRoutes');
     await server.register(agentChatRoutes, { prefix: '/v1' });
     logger.info('Registering route: agentDispatchRoutes');

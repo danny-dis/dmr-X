@@ -7,6 +7,8 @@
  * - Multi-line comments
  */
 
+import { tokenizeEcmaScriptComments } from './ecmascript-comments.js';
+
 export interface CommentStripResult {
   compressed: string;
   originalTokens: number;
@@ -63,7 +65,8 @@ export function stripComments(input: string, options?: CommentStripOptions): Com
   let commentsRemoved = 0;
 
   // Process the code to find and remove comments while preserving strings
-  const segments = tokenizeCode(result, lang);
+  const isEcmaScript = lang === 'javascript' || lang === 'typescript';
+  const segments = isEcmaScript ? tokenizeEcmaScriptComments(result, lang) : tokenizeCode(result, lang);
 
   const processed = segments.map(segment => {
     if (segment.type === 'comment') {
@@ -73,15 +76,15 @@ export function stripComments(input: string, options?: CommentStripOptions): Com
       }
 
       // Check comment type
-      if (segment.content.startsWith('//') && !opts.removeSingleLine) {
+      if ((segment.commentKind === 'line' || segment.content.startsWith('//')) && !opts.removeSingleLine) {
         return segment.content;
       }
-      if (segment.content.startsWith('/*') && !opts.removeMultiLine) {
+      if ((segment.commentKind === 'block' || segment.content.startsWith('/*')) && !opts.removeMultiLine) {
         return segment.content;
       }
 
       commentsRemoved++;
-      return '';  // Remove the comment
+      return segment.replacement ?? '';
     }
     return segment.content;
   });
@@ -89,7 +92,7 @@ export function stripComments(input: string, options?: CommentStripOptions): Com
   result = processed.join('');
 
   // Clean up empty lines left by removed comments
-  result = result.replace(/\n{3,}/g, '\n\n');
+  if (!isEcmaScript) result = result.replace(/\n{3,}/g, '\n\n');
 
   const compressedTokens = estimateTokens(result);
 
@@ -103,8 +106,10 @@ export function stripComments(input: string, options?: CommentStripOptions): Com
 }
 
 interface TokenSegment {
-  type: 'code' | 'string' | 'comment' | 'regex';
+  type: 'code' | 'string' | 'comment';
   content: string;
+  commentKind?: 'line' | 'block';
+  replacement?: string;
 }
 
 function tokenizeCode(code: string, lang: SupportedLanguage): TokenSegment[] {
@@ -123,16 +128,6 @@ function tokenizeCode(code: string, lang: SupportedLanguage): TokenSegment[] {
       continue;
     }
 
-    // Check for regex literals (JS/TS only)
-    if ((lang === 'javascript' || lang === 'typescript') && code[i] === '/') {
-      const regexMatch = matchRegex(code, i);
-      if (regexMatch) {
-        segments.push({ type: 'regex', content: regexMatch.content });
-        i += regexMatch.content.length;
-        continue;
-      }
-    }
-
     // Check for comments
     const commentMatch = matchComment(code, i, commentStarters);
     if (commentMatch) {
@@ -148,11 +143,6 @@ function tokenizeCode(code: string, lang: SupportedLanguage): TokenSegment[] {
       const nextChar = code[codeEnd];
       if (stringDelimiters.includes(nextChar) || commentStarters.some(s => code.startsWith(s, codeEnd))) {
         break;
-      }
-      if ((lang === 'javascript' || lang === 'typescript') && nextChar === '/') {
-        // Check if it's a regex or comment
-        const peek = code[codeEnd + 1];
-        if (peek === '/' || peek === '*') break;
       }
       codeEnd++;
     }
@@ -198,46 +188,6 @@ function matchString(code: string, pos: number, delimiters: string[]): { content
   }
 
   return { content: code.slice(pos) };  // Unterminated
-}
-
-function matchRegex(code: string, pos: number): { content: string } | null {
-  // Simple regex detection - not perfect but good enough
-  // A regex starts with / and ends with / followed by optional flags
-  if (code[pos] !== '/') return null;
-
-  // Check if this is likely a regex (not division)
-  // Simple heuristic: after certain tokens, / is division
-  const before = code.slice(0, pos).trimEnd();
-  if (before.length > 0) {
-    const lastChar = before[before.length - 1];
-    if ('])'.includes(lastChar)) return null;  // After ] or ) it's division
-    if (/\w/.test(lastChar) && !/\b(var|let|const|return|typeof|instanceof|in|of|case|throw|new|delete|void|delete)\s*$/.test(before)) {
-      // After identifier that's not a keyword, likely division
-      return null;
-    }
-  }
-
-  let end = pos + 1;
-  let inClass = false;
-  while (end < code.length) {
-    if (code[end] === '\\') {
-      end += 2;
-      continue;
-    }
-    if (code[end] === '[') inClass = true;
-    if (code[end] === ']') inClass = false;
-    if (code[end] === '/' && !inClass) {
-      // Check for flags
-      end++;
-      while (end < code.length && /[gimsuy]/.test(code[end])) {
-        end++;
-      }
-      return { content: code.slice(pos, end) };
-    }
-    end++;
-  }
-
-  return null;
 }
 
 function matchComment(code: string, pos: number, starters: string[]): { content: string } | null {

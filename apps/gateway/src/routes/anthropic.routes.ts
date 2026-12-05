@@ -9,6 +9,7 @@ import {
   convertUnifiedResponseToAnthropic,
 } from '../converters/anthropic-converter.js';
 import { createAnthropicSSEStream } from '../converters/anthropic-stream-serializer.js';
+import { streamPlannedAnthropicProviders } from '../lib/anthropic-provider-stream.js';
 import { waitForStreamingWork, writeStreamingFrame } from '../lib/streaming-lifecycle.js';
 import {
   anthropicWireError,
@@ -447,20 +448,25 @@ export async function anthropicRoutes(server: FastifyInstance, options: import('
     });
 
     if (body.stream) {
-        // Streaming: get routing plan only, then stream from adapter
+      const controller = new AbortController();
+      const onDisconnect = () => controller.abort(new Error('Anthropic client disconnected'));
+      reply.raw.once('close', onDisconnect);
+      request.raw.once('aborted', onDisconnect);
+      const deadline = Date.now() + 60_000;
+      let upstream: ReturnType<typeof streamPlannedAnthropicProviders> | undefined;
+      try {
         const { plan } = await router.route(unifiedRequest, {
           path: '/v1/messages',
           qualityTarget,
           planOnly: true,
         });
-
+        if (controller.signal.aborted || reply.raw.destroyed || request.raw.aborted) return reply;
         if (!plan.primary) {
           reply.raw.writeHead(503, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
-          reply.raw.write(`event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'No available providers' } })}\n\n`);
+          await writeStreamingFrame(reply.raw, `event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'No available providers' } })}\n\n`, deadline, controller.signal);
           reply.raw.end();
-          return;
+          return reply;
         }
-
         reply.raw.writeHead(200, {
           'Content-Type': 'text/event-stream',
           'Cache-Control': 'no-cache',
@@ -524,7 +530,22 @@ export async function anthropicRoutes(server: FastifyInstance, options: import('
         }
         reply.raw.end();
         return reply;
+      } catch (error) {
+        if (!controller.signal.aborted && !reply.raw.destroyed && !reply.raw.writableEnded) {
+          logger.error({ err: error, requestId }, 'Anthropic streaming error');
+          if (!reply.raw.headersSent) reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+          const frame = `event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'stream_error', message: 'Stream failed' } })}\n\n`;
+          await writeStreamingFrame(reply.raw, frame, deadline, controller.signal).catch(() => {});
+          reply.raw.end();
+        }
+        return reply;
+      } finally {
+        controller.abort();
+        await upstream?.return(undefined);
+        reply.raw.off('close', onDisconnect);
+        request.raw.off('aborted', onDisconnect);
       }
+    }
 
       // Non-streaming: route and execute
       const { plan, response } = await router.route(unifiedRequest, {

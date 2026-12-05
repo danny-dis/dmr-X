@@ -51,8 +51,7 @@ beforeEach(async () => {
   closePersistence();
   resetTaskManager();
   tempDir = mkdtempSync(join(tmpdir(), 'dmrx-a2a-final-codec-'));
-  initPersistence({ dbPath: join(tempDir, 'a2a.sqlite'), pushEnabled: false });
-  await new Promise((r) => setTimeout(r, 50));
+  await initPersistence({ dbPath: join(tempDir, 'a2a.sqlite'), pushEnabled: false });
   gateway = createServer((req, res) => {
     req.resume();
     req.on('end', () => {
@@ -66,13 +65,14 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  process.env.DMRX_GATEWAY_URL = originalGatewayUrl;
+  if (originalGatewayUrl === undefined) delete process.env.DMRX_GATEWAY_URL;
+  else process.env.DMRX_GATEWAY_URL = originalGatewayUrl;
   closePersistence();
   resetTaskManager();
-  gateway.close();
+  const closed = new Promise<void>((resolve, reject) => gateway.close(error => error ? reject(error) : resolve()));
   gateway.closeAllConnections();
-  await new Promise<void>((r) => setTimeout(r, 50));
-  rmSync(tempDir, { recursive: true, force: true });
+  await closed;
+  rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe('final codec review: SDK 1.1.1 methods are mapped, legacy preserved', () => {

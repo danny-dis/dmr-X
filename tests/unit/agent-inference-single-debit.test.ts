@@ -533,14 +533,25 @@ describe('agent terminal accounting', () => {
     expect(route).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['summary', 'recovery'] as const)('propagates %s settlement failure', async (phase) => {
+  it('propagates recovery settlement failure from an actually dispatched recovery', async () => {
     const error = new InferenceSettlementError(new Error('ledger unavailable'));
-    await expect(runTerminalScenario(phase, error)).rejects.toBe(error);
+    await expect(runTerminalScenario('recovery', error)).rejects.toBe(error);
   });
 
-  it('counts final-summary usage even if the provider returns no text', async () => {
+  it('does not dispatch the hypothetical failing summary after the hard cap', async () => {
+    const error = new InferenceSettlementError(new Error('ledger unavailable'));
+    const result = await runTerminalScenario('summary', error);
+    expect(result.totalTokensUsed).toBe(7);
+    expect(result.allSteps).toHaveLength(1);
+    expect(result.lastResponseText).toContain('[dmr-x] Run interrupted:');
+  });
+
+  it('does not charge for an empty summary response that was never dispatched', async () => {
     const result = await runTerminalScenario('summary', makeResponse({ message: { role: 'assistant', content: '' } }));
-    expect(result.totalTokensUsed).toBe(14);
+    expect(result.totalTokensUsed).toBe(7);
+    expect(result.totalPromptTokens).toBe(3);
+    expect(result.totalCompletionTokens).toBe(4);
+    expect(result.allSteps).toHaveLength(1);
   });
 });
 

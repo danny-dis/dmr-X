@@ -768,6 +768,17 @@ export class AgentRegistryService {
     return this.getInstanceRuntime(id, tenantId);
   }
 
+  /** Renew an explicit wake lease only while the persisted instance is ready/active. */
+  async renewInstanceIdleLease(id: string, tenantId: string): Promise<AgentInstance | null> {
+    const now = new Date().toISOString();
+    const result = getDb().prepare(
+      "UPDATE agent_instances SET last_activity_at = ?, last_heartbeat_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND lifecycle_state = 'ready' AND status = 'active'",
+    ).run(now, now, now, id, tenantId);
+    if (result.changes === 0) return null;
+    const latest = await this.getInstanceRuntime(id, tenantId);
+    return latest?.lifecycleState === 'ready' && latest.status === 'active' ? latest : null;
+  }
+
   /** Touch an instance when work arrives or a heartbeat is received. */
   async touchInstance(id: string, tenantId: string): Promise<AgentInstance | null> {
     const current = await this.getInstanceRuntime(id, tenantId);

@@ -1379,6 +1379,7 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
 
       // Create model profiles for this new provider
       for (const model of template.models) {
+        const metadata = mergeDiscoveryMetadata({ modelId: model.id }, model);
         db.prepare(
           `INSERT INTO model_profiles (
             id, provider_id, model_id, display_name, modality, intelligence_layer,
@@ -1399,9 +1400,9 @@ export async function adminRoutes(server: FastifyInstance): Promise<void> {
           model.capabilities.includes('tool_use') ? 1 : 0,
           model.contextWindow ?? null,
           model.maxOutputTokens ?? null,
-          (model.inputCostPer1M || 0) / 1000,
-          (model.outputCostPer1M || 0) / 1000,
-          model.costPerImage || 0,
+          metadata.inputCostPer1M == null ? null : metadata.inputCostPer1M / 1000,
+          metadata.outputCostPer1M == null ? null : metadata.outputCostPer1M / 1000,
+          metadata.costPerImage,
           0.5,
           shouldActivateModels ? 1 : 0
         );

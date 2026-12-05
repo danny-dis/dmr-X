@@ -118,7 +118,8 @@ describe('quota integration review regressions', () => {
     await quota.recordUsage(tenantId, 'fixture-provider', 100, 0);
 
     const now = new Date();
-    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).toISOString();
+    // Allocation windows are UTC, even when the host's local day has rolled over.
+    const yesterday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1, 12)).toISOString();
     db.prepare('UPDATE usage_records SET created_at = ? WHERE tenant_id = ?').run(yesterday, tenantId);
 
     const admission = await quota.reserveAgentRun(tenantId, 'fixture-provider', 1, 0);
