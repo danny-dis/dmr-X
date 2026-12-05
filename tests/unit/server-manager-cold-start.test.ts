@@ -423,7 +423,9 @@ describe('proposed helper work ownership: bounded cancellation and timeout', () 
       await waitFor(() => !alive(pid));
       if (kind === 'clone') expect(fs.existsSync(dir)).toBe(false);
       else expect(fs.existsSync(path.join(dir, 'package.json'))).toBe(true);
-    }, 6000);
+      // win32 fuse is 6000ms (see GUARD_MS); the harness timeout must exceed
+      // it so RED surfaces the fuse assertion, not a generic test timeout.
+    }, process.platform === 'win32' ? 12000 : 6000);
   }
 });
 

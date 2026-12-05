@@ -62,6 +62,29 @@ function responseContent(response: UnifiedResponse): string | undefined {
   return wire.choices?.[0]?.message?.content ?? wire.message?.content;
 }
 
+/**
+ * Provider-admission failures (402 quota, 429 rate limit, 502/503 chain
+ * unavailable) are upstream entitlement/downtime — the suite-header policy.
+ * Everything else (500s, network errors, malformed responses) is a gateway
+ * defect these stress tests exist to catch and must NOT be swallowed.
+ */
+function isAdmissionError(err: unknown): boolean {
+  return err instanceof Error && /HTTP (402|429|502|503)/.test(err.message);
+}
+
+type SettledChat =
+  | { ok: true; response: UnifiedResponse }
+  | { ok: false; admission: true };
+
+async function settleChat(client: TestClient, body: UnifiedRequest): Promise<SettledChat> {
+  try {
+    return { ok: true, response: await client.request('/v1/chat/completions', body) };
+  } catch (err) {
+    if (isAdmissionError(err)) return { ok: false, admission: true };
+    throw err;
+  }
+}
+
 describeE2E('Stress Tests - Failure & Load Balancing', () => {
   let client: TestClient;
   // Probed once in beforeAll rather than per-test: this project's `bail: 1`
@@ -123,69 +146,60 @@ describeE2E('Stress Tests - Failure & Load Balancing', () => {
       expect(responseContent(response)).toBeDefined();
     }, 30000);
 
-    it('should handle concurrent requests (load balancing stress test)', async () => {
+    it('should handle concurrent requests (load balancing stress test)', async (context) => {
       if (!pollinationsAvailable) return;
 
       // Keyless Pollinations admits ~1 reply/45s/IP upstream, so most of a
-      // concurrent burst legitimately ends in 402/429/503. Per-request
-      // failures are provider admission, not gateway crashes: settle every
-      // request, assert content on the successes, and only skip outright
-      // when the provider admitted none (suite-header outage policy).
+      // concurrent burst legitimately ends in 402/429/503 (admission). settleChat
+      // rethrows every non-admission failure, so a gateway 500 under load still
+      // fails here. Zero admissions = provider outage skip (suite-header policy).
       const CONCURRENT_REQUESTS = 10;
-      const requests = Array.from({ length: CONCURRENT_REQUESTS }, (_, i) =>
-        client.request('/v1/chat/completions', {
-          model: 'pollinations/openai-fast',
-          messages: [{ role: 'user', content: `Request #${i + 1}: Say "Concurrent test ${i + 1}"` }],
-          modality: 'llm',
-          stream: false,
-          metadata: { requestId: i },
-        }).then(
-          (result) => ({ index: i, result }),
-          () => ({ index: i, result: null }),
-        )
+      const settled = await Promise.all(
+        Array.from({ length: CONCURRENT_REQUESTS }, (_, i) =>
+          settleChat(client, {
+            model: 'pollinations/openai-fast',
+            messages: [{ role: 'user', content: `Request #${i + 1}: Say "Concurrent test ${i + 1}"` }],
+            modality: 'llm',
+            stream: false,
+            metadata: { requestId: i },
+          }).then((s) => ({ index: i, settled: s })),
+        ),
       );
 
-      const settled = await Promise.all(requests);
       expect(settled).toHaveLength(CONCURRENT_REQUESTS);
-
-      const successes = settled.filter((s) => s.result !== null);
+      const successes = settled.filter((s) => s.settled.ok);
       if (successes.length === 0) {
-        console.warn('[e2e] Pollinations admitted no concurrent requests (upstream rate limit) — skipping content assertions.');
-        return;
+        context.skip('Pollinations admitted no concurrent requests (upstream rate limit)');
       }
-      for (const { index, result } of successes) {
-        expect(responseContent(result!)).toBeDefined();
-        expect(responseContent(result!) as string).toContain(`Concurrent test ${index + 1}`);
+      for (const { index, settled: s } of successes) {
+        expect(s.ok && responseContent(s.response)).toBeDefined();
+        expect(s.ok && (responseContent(s.response) as string)).toContain(`Concurrent test ${index + 1}`);
       }
     }, 60000);
 
-    it('should handle rapid-fire requests for rate limit testing', async () => {
+    it('should handle rapid-fire requests for rate limit testing', async (context) => {
       if (!pollinationsAvailable) return;
 
       const RAPID_REQUESTS = 5;
-      const startTime = Date.now();
 
-      const requests = Array.from({ length: RAPID_REQUESTS }, (_, i) =>
-        client.request('/v1/chat/completions', {
-          model: 'pollinations/openai-fast',
-          messages: [{ role: 'user', content: `Rapid fire ${i + 1}` }],
-          modality: 'llm',
-          stream: false,
-          metadata: {},
-        }).catch(e => ({ error: e.message }))
+      // settleChat rethrows non-admission errors, so Promise.all rejects on
+      // any gateway 500/network failure instead of counting it as settled.
+      const settled = await Promise.all(
+        Array.from({ length: RAPID_REQUESTS }, (_, i) =>
+          settleChat(client, {
+            model: 'pollinations/openai-fast',
+            messages: [{ role: 'user', content: `Rapid fire ${i + 1}` }],
+            modality: 'llm',
+            stream: false,
+            metadata: {},
+          }),
+        ),
       );
 
-      const results = await Promise.all(requests);
-      const duration = Date.now() - startTime;
-
-      // Every request must settle (no crash/hang); admission is upstream's
-      // call under the keyless 1-reply/45s limit, so zero admissions is a
-      // provider outage for this run, not a gateway failure.
-      expect(results).toHaveLength(RAPID_REQUESTS);
-      const successful = results.filter(r => !('error' in r));
+      expect(settled).toHaveLength(RAPID_REQUESTS);
+      const successful = settled.filter((s) => s.ok);
       if (successful.length === 0) {
-        console.warn('[e2e] Pollinations admitted no rapid-fire requests (upstream rate limit) — skipping success assertion.');
-        return;
+        context.skip('Pollinations admitted no rapid-fire requests (upstream rate limit)');
       }
       expect(successful.length).toBeGreaterThan(0);
     }, 60000);
@@ -340,39 +354,38 @@ describeE2E('Stress Tests - Failure & Load Balancing', () => {
   // -------------------------------------------------------------------------
 
   describe('Multi-Provider Load Distribution', () => {
-    it('should rotate between available providers', async () => {
+    it('should rotate between available providers', async (context) => {
       if (!pollinationsAvailable) return;
 
       const providersUsed = new Set<string>();
       let successes = 0;
 
       for (let i = 0; i < 5; i++) {
-        // Keyless Pollinations admits ~1 reply/45s/IP; a 502/503 here is
-        // upstream admission, not a gateway failure (suite-header policy).
-        const response = await client.request('/v1/chat/completions', {
+        // settleChat tolerates only admission failures (402/429/502/503);
+        // gateway 500s propagate and fail the test.
+        const settled = await settleChat(client, {
           model: 'pollinations/openai-fast',
           messages: [{ role: 'user', content: `Provider check ${i}` }],
           modality: 'llm',
           stream: false,
           metadata: {},
-        }).catch(() => null);
-        if (!response) continue;
+        });
+        if (!settled.ok) continue;
         successes++;
 
         // OpenAI wire shape carries `model`; Unified carries `providerId`.
-        const wire = response as unknown as { providerId?: string; model?: string };
+        const wire = settled.response as unknown as { providerId?: string; model?: string };
         const provider = wire.providerId ?? wire.model;
         if (provider) providersUsed.add(provider);
       }
 
       if (successes === 0) {
-        console.warn('[e2e] Pollinations admitted no provider-check requests (upstream rate limit) — skipping rotation assertion.');
-        return;
+        context.skip('Pollinations admitted no provider-check requests (upstream rate limit)');
       }
       expect(providersUsed.size).toBeGreaterThanOrEqual(1);
     }, 60000);
 
-    it('should handle special request formats', async () => {
+    it('should handle special request formats', async (context) => {
       if (!pollinationsAvailable) return;
 
       const specialRequests = [
@@ -410,16 +423,20 @@ describeE2E('Stress Tests - Failure & Load Balancing', () => {
         },
       ];
 
+      // Per-format assertions: every format either succeeds with defined
+      // content, or is refused with an admission code (402/429/502/503).
+      // settleChat rethrows anything else, so one success cannot mask a
+      // format-specific regression in the others.
       let successes = 0;
       for (const req of specialRequests) {
-        // Same upstream-admission policy as above: failures to settle are
-        // defects; 502/503 refusals under the keyless rate limit are not.
-        const response = await client.request('/v1/chat/completions', req.body as any)
-          .catch(() => null);
-        if (response) successes++;
+        const settled = await settleChat(client, req.body as any);
+        if (!settled.ok) continue;
+        successes++;
+        expect(settled.response, req.name).toBeDefined();
+        expect(responseContent(settled.response), req.name).toBeDefined();
       }
       if (successes === 0) {
-        console.warn('[e2e] Pollinations admitted no special-format requests (upstream rate limit) — skipping.');
+        context.skip('Pollinations admitted no special-format requests (upstream rate limit)');
       }
     }, 45000);
   });
@@ -429,11 +446,12 @@ describeE2E('Stress Tests - Failure & Load Balancing', () => {
   // -------------------------------------------------------------------------
 
   describe('Rate Limit Resilience', () => {
-    it('should handle burst requests without crashing', async () => {
+    it('should handle burst requests without crashing', async (context) => {
       if (!pollinationsAvailable) return;
 
       const burstSize = 20;
       const results: Array<{ success: boolean; hasContent: boolean }> = [];
+      const hardFailures: string[] = [];
 
       for (let i = 0; i < burstSize; i++) {
         try {
@@ -448,10 +466,19 @@ describeE2E('Stress Tests - Failure & Load Balancing', () => {
             success: true,
             hasContent: !!responseContent(response),
           });
-        } catch (_e) {
-          results.push({ success: false, hasContent: false });
+        } catch (err) {
+          // Classify: admission refusals are upstream entitlement; anything
+          // else (500, network, abort) is a hard failure recorded below.
+          if (isAdmissionError(err)) {
+            results.push({ success: false, hasContent: false });
+          } else {
+            hardFailures.push(err instanceof Error ? err.message : String(err));
+            results.push({ success: false, hasContent: false });
+          }
         }
       }
+
+      expect(hardFailures, `non-admission burst failures: ${hardFailures.join('; ')}`).toEqual([]);
 
       // Keyless Pollinations admits ~1 reply/45s/IP, so a >50% success rate
       // is an upstream-entitlement assertion this suite cannot make. The
@@ -460,8 +487,7 @@ describeE2E('Stress Tests - Failure & Load Balancing', () => {
       expect(results).toHaveLength(burstSize);
       const successes = results.filter(r => r.success);
       if (successes.length === 0) {
-        console.warn('[e2e] Pollinations admitted no burst requests (upstream rate limit) — skipping content assertions.');
-        return;
+        context.skip('Pollinations admitted no burst requests (upstream rate limit)');
       }
       expect(successes.every(r => r.hasContent)).toBe(true);
     }, 120000);

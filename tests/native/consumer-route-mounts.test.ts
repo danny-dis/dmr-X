@@ -12,10 +12,18 @@ test('canonical startup mounts team and session-sharing routes under authenticat
   // server.ts would duplicate every route).
   expect(serverSource).toMatch(/server\.register\(registerJobRoutes,\s*\{\s*prefix:\s*'\/v1'\s*\}\)/);
   expect(serverSource).toMatch(/server\.register\(agentChatRoutes,\s*\{\s*prefix:\s*'\/v1'\s*\}\)/);
+  // Duplicate-registration guard: re-adding either child mount in server.ts
+  // duplicates every child route and crashes boot — the regression the
+  // dedup removed. Fail if either direct registration reappears.
+  expect(serverSource).not.toMatch(/server\.register\(\s*registerAgentTeamRoutes\b/);
+  expect(serverSource).not.toMatch(/server\.register\(\s*agentSessionSharingRoutes\b/);
   const jobRoutesSource = readFileSync(new URL('../../apps/gateway/src/routes/job.routes.ts', import.meta.url), 'utf8');
   expect(jobRoutesSource).toContain("import { registerAgentTeamRoutes } from './agent-team.routes.js'");
-  expect(jobRoutesSource).toMatch(/registerAgentTeamRoutes\(server\)/);
+  // Anchored inside the registerJobRoutes body, not dead code elsewhere.
+  const jobBody = jobRoutesSource.slice(jobRoutesSource.indexOf('export function registerJobRoutes'));
+  expect(jobBody).toMatch(/registerAgentTeamRoutes\(server\)/);
   const agentChatRoutesSource = readFileSync(new URL('../../apps/gateway/src/routes/agent-chat.routes.ts', import.meta.url), 'utf8');
   expect(agentChatRoutesSource).toContain("import { agentSessionSharingRoutes } from './agent-session-sharing.routes.js'");
-  expect(agentChatRoutesSource).toMatch(/server\.register\(agentSessionSharingRoutes\)/);
+  const agentChatBody = agentChatRoutesSource.slice(agentChatRoutesSource.indexOf('export async function agentChatRoutes'));
+  expect(agentChatBody).toMatch(/server\.register\(agentSessionSharingRoutes\)/);
 });
