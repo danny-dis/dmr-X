@@ -894,9 +894,10 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
   let budgetExceeded = false;
   let awaitingApproval = false;
   let runTimedOut = false;
+  let responseTruncated = false;
   // Set when the loop exits on the step limit while the model was still asking
-  // for tools — the signal that the agent did work but was never given a turn
-  // to report it. Drives the FINAL SUMMARY turn after the loop.
+  // for tools. The final pending calls did not execute; the runtime-owned
+  // receipt reports this interruption without asking the model for findings.
   let stepLimitedWithPendingTools = false;
   // Set when the loop exits on a terminal turn with NO tool calls (a normal
   // stop / stop-condition exit). Used to detect a thought-only terminal reply
@@ -914,6 +915,7 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
   const toolResultCache = new Map<string, ToolExecResult>();
   const toolDedupeEnabled = isToolDedupeEnabled();
   let dedupedCallCount = 0;
+  let stalledTurnNudged = false;
 
   const sdkStopConditions = buildStopConditions(
     stopConditions,
@@ -1111,22 +1113,21 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
 
     // Stop if no tool calls, at step limit, or a stop condition is met.
     //
-    // NOTE ON THE STEP LIMIT: reaching `maxSteps - 1` with tool calls pending
-    // means this turn's tool calls are DISCARDED (tool_results is empty below)
-    // and the model never gets a turn to speak about them. That is why a
-    // maxSteps=2 fleet run produced only synthesised "reached the step limit"
-    // text for every tool-using agent: turn 0 called tools, turn 1 called tools
-    // again, and the loop exited with no prose ever generated. A final
-    // summarisation turn is issued after this loop (see FINAL SUMMARY below)
-    // so a step-limited run still returns the agent's own words.
+    // NOTE ON THE STEP LIMIT: pending calls are retained but NOT executed.
+    // Their tool_results stay empty. After this loop, the deterministic runtime
+    // receipt replaces final prose and protocol-only executed:false rejections
+    // pair the pending IDs in durable messages; neither is a provider step or
+    // evidence of tool execution. Raw assistant prose remains in the transcript.
     const hitStepLimit = turn === maxSteps - 1 && toolCalls.length > 0;
+    responseTruncated = response.finishReason === 'length';
     if (
+      responseTruncated ||
       toolCalls.length === 0 ||
       turn === maxSteps - 1 ||
       (await isStopConditionMet({ stopConditions: sdkStopConditions, steps: allStepResults }))
     ) {
       if (sanitizedMessage) messages.push(sanitizedMessage);
-      commitConversationState(conversation, messages, 'completed');
+      commitConversationState(conversation, messages, hitStepLimit || responseTruncated ? 'interrupted' : 'completed');
       allSteps.push({
         turn,
         message: sanitizedMessage,
@@ -1367,6 +1368,21 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
       });
     }
 
+    // One nudge per consecutive all-replayed streak, AFTER protocol-required
+    // tool messages. No extra inference or executions; real progress resets it.
+    const allReplayed = stepResults.length > 0 &&
+      stepResults.length === allowedCalls.length && stepResults.every((tr) => tr.deduped);
+    if (allReplayed && !stalledTurnNudged) {
+      messages.push({
+        role: 'system',
+        content: 'No new tool execution occurred this turn: identical calls already executed ' +
+          'and their cached results are above. Continue the remaining task using the next ' +
+          'necessary actions instead of repeating identical calls. Report only evidenced ' +
+          'outcomes and clearly identify unfinished steps.',
+      });
+    }
+    stalledTurnNudged = allReplayed;
+
     onCheckpoint?.(turn, updateState(conversation, { messages, status: 'in_progress' }));
 
     // Opt-in history compaction: once the transcript is large, fold the early
@@ -1387,86 +1403,34 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
     }
   }
 
-  // ------------------------------------------------------------------ FINAL
-  // FINAL SUMMARY TURN
-  //
-  // The ReAct loop exits the instant `turn === maxSteps - 1`, even when that
-  // turn was a pure tool-call turn. The model therefore never gets to speak
-  // about what it just did, and the caller receives no prose at all.
-  //
-  // Measured on the DMR-X agent fleet (24 agents, maxSteps=2): all 10
-  // tool-using agents returned only a synthesised placeholder, while the 7
-  // agents that answered directly (no tools) returned 972-7479 characters.
-  // "0 empty replies" was true only because a placeholder was standing in for
-  // the agent's actual answer.
-  //
-  // So: ask the model ONE more time, with the tool results already in the
-  // transcript and tools withheld, to state its findings. This costs one extra
-  // completion on step-limited runs only, and is what makes the reply real
-  // rather than fabricated by the gateway. Failures here are non-fatal — the
-  // placeholder below still guards the empty-string case.
-  if (stepLimitedWithPendingTools && !budgetExceeded && !awaitingApproval && !lastResponseText.trim()) {
-    try {
-      messages.push({
-        role: 'user',
-        content:
-          'You have reached your tool-use step limit. Do not request any more tools. ' +
-          'Using only what you already know from this conversation, give your final ' +
-          'answer to the original request now.',
-      });
-      const summaryRequest = toUnifiedRequest(
-        {
-          model,
-          messages,
-          // No `tools` — withholding them forces prose instead of another
-          // tool-call turn, which is the failure we are correcting.
-          temperature: body.temperature,
-          max_tokens: body.maxTokens,
-          stream: false,
-        },
-        requestId,
-        tenant,
-        freeOnly,
-        holdId,
-      );
-      const { response: summaryResponse } = await completeAgentTurn(
-        router,
-        summaryRequest,
-        target,
-        requestId,
-        godmodeWrap,
-        freeOnly,
-      );
-      recordAuxiliaryUsage(summaryResponse.usage);
-      if (summaryResponse.usage) finalUsage = summaryResponse.usage;
-      let summaryText =
-        typeof summaryResponse.message?.content === 'string' ? summaryResponse.message.content : '';
-      summaryText = stripThoughtBlocks(summaryText);
-      if (summaryText) {
-        lastResponseText = summaryText;
-        const sanitizedSummary = sanitizedAssistantMessage(summaryResponse.message, summaryText);
-        if (sanitizedSummary) messages.push(sanitizedSummary);
-        allSteps.push({
-          turn: allSteps.length,
-          message: sanitizedSummary,
-          tool_calls: [],
-          tool_results: [],
-        });
-
-        commitConversationState(conversation, messages, 'completed');
-        if (stream) {
-          onStreamEvent('final_summary', { resolvedConversationId, content: summaryText });
-        }
-      }
-    } catch (summaryError) {
-      if (isInferenceSettlementError(summaryError)) throw summaryError;
-      logger.warn(
-        { resolvedConversationId, error: summaryError },
-        'final summarisation turn failed — falling back to synthesised text',
-      );
-    }
+  // The final model/tool turn can itself cross the wall-clock deadline. Check
+  // again before auxiliary inference, preserving intentional budget/approval exits.
+  if (!budgetExceeded && !awaitingApproval && !runTimedOut && Date.now() - runStartedAt > RUN_TIMEOUT_MS) {
+    runTimedOut = true;
+    commitConversationState(conversation, messages, 'interrupted');
+    if (stream) onStreamEvent('run_timeout', { resolvedConversationId, elapsedMs: Date.now() - runStartedAt });
   }
 
+  // ------------------------------------------------------- INTERRUPTED RECEIPT
+  // Runtime-owned reporting: another inference cannot certify unexecuted calls.
+  // Preserve provider evidence; protocol rejections are not execution results.
+  if (stepLimitedWithPendingTools && !budgetExceeded && !awaitingApproval && !runTimedOut && !responseTruncated) {
+    lastResponseText = '[dmr-x] Run interrupted: the tool-use step limit was reached. The final requested tool calls were not executed. Earlier model output and actual tool results remain in all_steps; pending calls are not proof of completed work.';
+    for (const tc of allSteps[allSteps.length - 1].tool_calls) {
+      messages.push({
+        role: 'tool',
+        tool_call_id: tc.id,
+        content: JSON.stringify({
+          executed: false,
+          error: 'Tool call was not executed because the run reached its step limit.',
+        }),
+      });
+    }
+    commitConversationState(conversation, messages, 'interrupted');
+    if (stream) {
+      onStreamEvent('final_summary', { resolvedConversationId, content: lastResponseText });
+    }
+  }
   // ---------------------------------------------------------------- RECOVERY
   // Thought-only terminal reply recovery.
   //
@@ -1483,6 +1447,7 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
     !budgetExceeded &&
     !awaitingApproval &&
     !runTimedOut &&
+    !responseTruncated &&
     !stepLimitedWithPendingTools &&
     !lastResponseText.trim()
   ) {
@@ -1517,6 +1482,7 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
       );
       let recoveryText =
         typeof recoveryResponse.message?.content === 'string' ? recoveryResponse.message.content : '';
+      responseTruncated = recoveryResponse.finishReason === 'length';
       recoveryText = stripThoughtBlocks(recoveryText);
       const sanitizedRecovery = sanitizedAssistantMessage(recoveryResponse.message, recoveryText);
       if (sanitizedRecovery) messages.push(sanitizedRecovery);
@@ -1558,7 +1524,7 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
           });
         }
       }
-      commitConversationState(conversation, messages, 'completed');
+      commitConversationState(conversation, messages, responseTruncated ? 'interrupted' : 'completed');
     } catch (recoveryError) {
       if (isInferenceSettlementError(recoveryError)) throw recoveryError;
       logger.warn(
@@ -1586,6 +1552,12 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
     }
   }
 
+  const executionError = budgetExceeded ? 'budget_exceeded'
+    : awaitingApproval ? 'awaiting_approval'
+    : runTimedOut ? 'run_timeout'
+    : stepLimitedWithPendingTools ? 'step_limit'
+    : responseTruncated ? 'response_truncated'
+    : conversation.status === 'interrupted' ? 'interrupted' : null;
   try {
     if (executionId && context) {
       try {
@@ -1596,8 +1568,8 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
           inputTokens: totalTokensUsed,
           outputTokens: totalTokensUsed,
           durationMs: Date.now(),
-          status: budgetExceeded ? 'error' : 'success',
-          error: budgetExceeded ? 'budget_exceeded' : null,
+          status: executionError ? 'error' : 'success',
+          error: executionError,
         }, allSteps, maxSteps);
         // Persist the evaluation so it appears in the evaluations endpoint.
         if (evaluation) {
@@ -1609,7 +1581,7 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
             turnEfficiency: evaluation.turnEfficiency,
             score: evaluation.score,
             breakdown: evaluation.breakdown,
-            status: budgetExceeded ? 'error' : 'success',
+            status: executionError ? 'error' : 'success',
           });
         }
       } catch (evaluationError) {
@@ -1642,6 +1614,8 @@ export async function runAgentChatLoop(args: RunAgentChatLoopArgs): Promise<Agen
       lastResponseText = RUN_TIMEOUT_PLACEHOLDER;
     } else if (budgetExceeded) {
       lastResponseText = '[dmr-x] No agent output produced: cost budget exceeded before a reply.';
+    } else if (responseTruncated) {
+      lastResponseText = '[dmr-x] No agent output produced: the model reply was truncated.';
     } else if (namesUsed.length > 0) {
       lastResponseText =
         `[dmr-x] No agent output produced. The ${maxSteps}-step limit was reached after calling: ` +
