@@ -315,7 +315,7 @@ which is why `clean:src` never removes them.
 the database.** `Dockerfile:103` sets `DMRX_DATA_DIR=/app/data`, but
 `docker-compose.yml:22-23` mounts the named volume at `/home/dmrx/.dmr-x`, which
 the app never writes to. All SQLite data lands in the container's ephemeral write
-layer. `docs/DEPLOYMENT.md:100` repeats the same wrong mount.
+layer. `docs/guides/DEPLOYMENT.md:100` repeats the same wrong mount.
 `docker-compose.prod.yml:71,81` gets it right — so the "Recommended" quickstart
 is the broken path.
 
@@ -342,7 +342,7 @@ routine operation.
 **O4 — Both documented quickstarts fail at boot.** `.env.example:21,24` ship
 `DMRX_LOCAL_MODE=false` with the literal `DMRX_ADMIN_API_KEY=replace-with-admin-key`,
 which `server.ts:188-193` rejects — so `cp .env.example .env` then run (per
-`README.md:38-44`, `docs/DEPLOYMENT.md:24`) is a hard crash. Separately,
+`README.md:38-44`, `docs/guides/DEPLOYMENT.md:24`) is a hard crash. Separately,
 `docker-compose.yml:12-16` interpolates the three required secrets with no `:?`
 guard alongside `NODE_ENV: production`, so unset vars become empty strings and
 `validateStartupConfig` exits 1. `docker-compose.prod.yml:59-61` does this
@@ -356,7 +356,7 @@ correctly, but no document points to it as the production path.
 or TTL** anywhere. Because `sql.js` holds the whole database in WASM memory and
 re-serializes on every save, the ceiling is `DMRX_MEMORY_LIMIT` (1.5 GB default),
 not disk. The system has a built-in, undocumented lifespan.
-`docs/DEPLOYMENT.md:175` tells operators to watch disk; the real failure is OOM.
+`docs/guides/DEPLOYMENT.md:175` tells operators to watch disk; the real failure is OOM.
 
 **O6 — Migration error-swallowing marks partially-applied migrations as complete.**
 `packages/db/src/client.ts:540-543` catches `duplicate column name`, logs "skipping",
@@ -374,7 +374,7 @@ revert tooling.
 `telemetry.start()` in a best-effort IIFE whose own comment says the OTel import
 is broken and `PrometheusExporter` construction can hang. On failure the gateway
 boots healthy with **no `/metrics` at all** and one `warn` line.
-`docs/DEPLOYMENT.md:173` instructs operators to scrape `:9464/metrics` with no
+`docs/guides/DEPLOYMENT.md:173` instructs operators to scrape `:9464/metrics` with no
 mention it can be absent. `getTelemetryService()` is called with no config
 (`server.ts:286`), so the OTLP exporter targets `http://localhost:4318` in every
 deployment with no env var to change it.
@@ -385,7 +385,7 @@ build. The e2e job only curls `/livez` and `/healthz`; the four real suites in
 `tests/e2e/` self-gate on `DMRX_RUN_E2E === 'true'`, which CI never sets, so they
 are permanently skipped. `ci.yml:74-83` quarantines
 `mcp-input-validator.test.ts` for an unfixed OOM. The project's own
-`docs/REMEDIATION-PLAN.md:328-334` documents this and concludes: *"today green
+`docs/archive/reports/REMEDIATION-PLAN.md:328-334` documents this and concludes: *"today green
 means less than it appears."*
 
 **O9 — The release workflow fails at the release step.**
@@ -396,14 +396,14 @@ have both completed.
 
 ### MEDIUM
 
-- **O10** `docs/DISTRIBUTION.md` describes a pipeline that does not exist: a
+- **O10** `docs/guides/DISTRIBUTION.md` describes a pipeline that does not exist: a
   windows/linux/macos matrix (`release.yml:24-27` is a single ubuntu job),
   archives containing `install.sh`/`install.bat`/`README.txt`
   (`release.yml:52` tars the binary plus `public/` only), and
   `scripts/package-release.sh` (CI never calls it). It omits what release.yml
   actually does — multi-arch GHCR push, cosign signing, CycloneDX SBOM.
 - **O11** Every install URL in `README.md:39,55,60` and
-  `docs/DISTRIBUTION.md:58,72` points at `github.com/dmr-x/dmr-x`. The real repo
+  `docs/guides/DISTRIBUTION.md:58,72` points at `github.com/dmr-x/dmr-x`. The real repo
   is `danny-dis/dmr-X`. All documented one-liners 404.
 - **O12** `docker-compose.yml:32` overrides the Dockerfile healthcheck to hit
   `/health`, which is `async () => ({ status: 'ok' })` and always returns 200
@@ -427,9 +427,9 @@ have both completed.
   (e.g. `DMRX_RATE_LIMIT_MAX` is 100 / 600 / 600 respectively). License metadata
   disagrees too: `package.json:9` says GPL-2.0, `Dockerfile:69,143` label the
   images BSL-1.1.
-- **O16** `docs/SLO.md:25` states the burn-rate alert rules are "already
+- **O16** `docs/architecture/SLO.md:25` states the burn-rate alert rules are "already
   implemented"; `monitoring/prometheus-alerts.yml` contains zero burn-rate rules.
-  `docs/ROADMAP-STATUS.md:57` claims CRDs in `helm/`; none exist.
+  `docs/roadmap.md:57` claims CRDs in `helm/`; none exist.
 - **O17** `security-headers.ts:80` documents an `x-request-id` **response**
   header that no code sets. The id is returned inside 5xx JSON bodies only — so
   4xx responses and successes are uncorrelatable from the client side.
@@ -684,7 +684,7 @@ of all this — its header explicitly calls out that the previous query was
 with a real counterfactual, returning `basis.method` and a `warning`. That is the
 standard the rest of the repo should meet.
 
-**The repo already audited itself.** `docs/REMEDIATION-PLAN.md` (398 lines,
+**The repo already audited itself.** `docs/archive/reports/REMEDIATION-PLAN.md` (398 lines,
 2026-07-30) is `file:line`-cited with P0–P3 triage. Its "Open at handoff" section
 (`:340-398`) states **four of six remediation agents were killed mid-edit**, lists
 three known type errors, and closes: *"No test run has validated any of this. Do

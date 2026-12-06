@@ -7,7 +7,7 @@
  * provider+model free?" and "how confident are we?" before the quota layer
  * ever consults live headers.
  *
- * See docs/DMRX-FREE-PROVIDER-RATE-CATALOG.md.
+ * See docs/archive/research/DMRX-FREE-PROVIDER-RATE-CATALOG.md.
  */
 
 import { readFileSync } from 'node:fs';

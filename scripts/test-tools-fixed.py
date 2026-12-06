@@ -150,7 +150,7 @@ def main():
     log(f"  - 'Use execute_code to calculate...'")
     log(f"  - 'Write a file with write_file...'")
     log(f"  - 'Run this command with bash...'")
-    log(f"\nFull report: docs/TOOL-CALLING-REPORT.md")
+    log(f"\nFull report: docs/archive/reports/TOOL-CALLING-REPORT.md")
     log(f"{'='*70}")
 
 if __name__ == "__main__":

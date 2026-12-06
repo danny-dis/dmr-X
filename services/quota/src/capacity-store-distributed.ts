@@ -18,7 +18,7 @@
  *   - request-id idempotency
  *   - clock-skew-safe reset calculations
  *
- * See docs/DMRX-FREE-INFERENCE-IMPLEMENTATION-PLAN.md Phase 3.
+ * See docs/archive/plans/DMRX-FREE-INFERENCE-IMPLEMENTATION-PLAN.md Phase 3.
  */
 
 import { getDb } from '@dmr-x/db';

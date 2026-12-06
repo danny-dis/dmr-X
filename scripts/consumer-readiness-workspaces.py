@@ -19,7 +19,7 @@ def git(*args):
 tracked = git('ls-files', '-z').split('\0')
 untracked = git('ls-files', '--others', '--exclude-standard', '-z').split('\0')
 extra = [p for p in untracked if p.startswith(('tests/', 'apps/', 'services/', 'packages/')) and p.endswith(('.ts', '.tsx', '.json', '.css'))]
-files = [p for p in tracked + extra if p and (root / p).is_file() and not any(part in ('node_modules', 'dist', '.dmr-x', '.env') for part in Path(p).parts) and not Path(p).name.startswith('.env') and not p.startswith('reports/')]
+files = [p for p in tracked + extra if p and (root / p).is_file() and not any(part in ('node_modules', 'dist', '.dmr-x', '.env') for part in Path(p).parts) and not Path(p).name.startswith('.env') and not p.startswith('docs/archive/reports/')]
 manifest = {p: hashlib.sha256((root / p).read_bytes()).hexdigest() for p in files}
 (report / 'baseline-manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
 (report / 'starting-working-tree.patch').write_bytes(subprocess.check_output(['git', 'diff', '--binary'], cwd=root))

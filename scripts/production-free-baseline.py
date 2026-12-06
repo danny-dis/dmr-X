@@ -20,7 +20,7 @@ def main() -> int:
     opener = urllib.request.build_opener()
     opener.addheaders = [("x-cost-filter", "free")]
     urllib.request.install_opener(opener)
-    target = Path(os.environ.get("DMRX_PRODUCTION_REPORT", "reports/production-2026-09-28-free-live.json"))
+    target = Path(os.environ.get("DMRX_PRODUCTION_REPORT", "docs/archive/reports/production-2026-09-28-free-live.json"))
     report = {
         "started_at": datetime.now(timezone.utc).isoformat(),
         "base_url": baseline.BASE_URL,

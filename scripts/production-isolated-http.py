@@ -2,7 +2,7 @@
 import json, os, shutil, socket, subprocess, tempfile, time, urllib.request, urllib.error
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-REPORT = ROOT / 'reports/production-2026-09-28-isolated-http.json'
+REPORT = ROOT / 'docs/archive/reports/production-2026-09-28-isolated-http.json'
 
 def free_port():
     with socket.socket() as s:

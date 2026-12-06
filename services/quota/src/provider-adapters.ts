@@ -5,7 +5,7 @@
  * canonical QuotaDimension format. This is the bridge between the heterogeneous
  * provider APIs and the unified quota domain.
  *
- * See docs/DMRX-FREE-INFERENCE-IMPLEMENTATION-PLAN.md Phase 4.
+ * See docs/archive/plans/DMRX-FREE-INFERENCE-IMPLEMENTATION-PLAN.md Phase 4.
  */
 
 import {

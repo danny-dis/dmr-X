@@ -52,6 +52,6 @@ if sid:
     request('MCP-legacy-initialized', '/mcp', {'jsonrpc': '2.0', 'method': 'notifications/initialized', 'params': {}}, h)
     request('MCP-legacy-tools-list', '/mcp', {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/list', 'params': {}}, h)
     request('MCP-close-own-session', '/mcp', headers=h, method='DELETE')
-path = Path('reports/production-2026-09-28-protocol-live.json')
+path = Path('docs/archive/reports/production-2026-09-28-protocol-live.json')
 path.write_text(json.dumps(rows, indent=2) + '\n', encoding='utf-8')
 print(json.dumps(rows, indent=2))

@@ -124,7 +124,7 @@ def main():
     log(f"    - search_files")
     log(f"    - delegate (subagent spawning)")
     log(f"    - load_skill (skill loading)")
-    log(f"\nFull report saved to: docs/TOOL-CALLING-REPORT.md")
+    log(f"\nFull report saved to: docs/archive/reports/TOOL-CALLING-REPORT.md")
     log(f"{'='*70}")
 
 if __name__ == "__main__":

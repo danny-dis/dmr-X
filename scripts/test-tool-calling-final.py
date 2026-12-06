@@ -130,7 +130,7 @@ def main():
     log(f"\n  curl -X POST http://127.0.0.1:47113/v1/agents/{{id}}/chat \\")
     log(f"    -H 'Content-Type: application/json' \\")
     log(f"    -d '{{\"messages\":[{{\"role\":\"user\",\"content\":\"Calculate 5!\"}}],\"max_tokens\":200}}'")
-    log(f"\nFull report: docs/TOOL-CALLING-REPORT.md")
+    log(f"\nFull report: docs/archive/reports/TOOL-CALLING-REPORT.md")
     log(f"{'='*70}")
 
 if __name__ == "__main__":

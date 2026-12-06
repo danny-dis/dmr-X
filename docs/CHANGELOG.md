@@ -1,6 +1,6 @@
 # Changelog
 
-> **Counts current as of v0.5.20:** the gateway registers **57+ provider adapters** (older entries referencing "18 adapters" reflect earlier releases) and ships **45 SQL migrations**. The full provider catalog lives in `docs/AI_PROVIDER_REFERENCE.md`.
+> **Counts current as of v0.5.22:** 46 concrete adapters ship in `services/adapters` (more providers are reachable through the generic OpenAI and Anthropic adapters), the provider catalog lists 145 templates, and the schema ships 86 SQL migrations. Older entries referencing "18 adapters" or "45 SQL migrations" reflect earlier releases. The full provider catalog lives in `docs/reference/AI_PROVIDER_REFERENCE.md`.
 
 ## v0.5.22 — Consolidation & Green CI (2026-12-05)
 
@@ -109,7 +109,7 @@
 ### Features
 - **Agent import** — import agents from a GitHub repo, a ZIP archive, or a pasted `.md` file (`POST /v1/agents/import`).
 - **9-dimension model taxonomy** — providers/models are classified along a 9-dimension taxonomy with live reconciliation against MCP tools.
-- **Modernized benchmarking** — benchmark infrastructure reworked to industry standards, with new SLOs for benchmark execution latency, judge quality, and error budgets (`docs/SLO.md`).
+- **Modernized benchmarking** — benchmark infrastructure reworked to industry standards, with new SLOs for benchmark execution latency, judge quality, and error budgets (`docs/architecture/SLO.md`).
 - **Admin surface expansion** — organizations/members, benchmarks (leaderboard/battles/tournaments), credits wallet, dashboards, routing analytics, free-tier & cost dashboards, alerts, memory + vector search, sandbox jobs, worker-pool control, federation, MCP control plane (RBAC/federation/A2A/aggregation), and fusion panels.
 - **New endpoints** — `/v1/moderations`, `/v1/messages/count_tokens`, `/v1/compression/*`, `/v1/godmode/*` sub-routes, and an expanded agents/conversations/marketplace surface. See the `README.md` API reference.
 
@@ -151,10 +151,10 @@
 - **Alertmanager routing** — page / ticket / info severities with PagerDuty + Slack integration skeletons, inhibition rules to suppress noise.
 
 ### Operations
-- **Operational runbook** (`docs/RUNBOOK.md`) — diagnose / mitigate / recover / postmortem procedures for every page-severity alert. Includes deployment, escalation, and useful commands.
+- **Operational runbook** (`docs/guides/RUNBOOK.md`) — diagnose / mitigate / recover / postmortem procedures for every page-severity alert. Includes deployment, escalation, and useful commands.
 - **SQLite backup tooling** (`scripts/backup/`) — online `sqlite3 .backup` snapshots, integrity-checked, optionally uploaded to S3, with rotation. Restore procedure documented.
 - **k6 load test suite** (`scripts/loadtest/`) — smoke, baseline, stress, and streaming tests. Thresholds for SLO breach detection. Output JSON for trend tracking.
-- **SLO definitions** (`docs/SLO.md`) — 99.9% availability, latency budgets per endpoint, burn-rate alerts. Includes the Google SRE workbook-style multi-window alerts.
+- **SLO definitions** (`docs/architecture/SLO.md`) — 99.9% availability, latency budgets per endpoint, burn-rate alerts. Includes the Google SRE workbook-style multi-window alerts.
 
 ### Security
 - **SECURITY.md** — supported versions, disclosure process, residual vulnerability tracking table with mitigations for each.
@@ -212,12 +212,12 @@ All six are validated by `validateStartupConfig()` in `apps/gateway/src/main.ts`
 - **Deepened `/healthz`** — now reports `db_read`, `db_write`, `candidates`, `memory` (vs `DMRX_MEMORY_LIMIT`, default 1.5 GB), and `uptime`. Returns 503 if any check fails.
 - **Request ID in error responses** — 5xx errors now include `error.request_id` so users can quote it in support tickets. The same ID is on the `x-request-id` response header on success.
 - **Telemetry wired into the request flow** — `onResponse` hook calls `telemetry.recordRequest` / `recordLatency` / `recordError` / `recordTokens` when route handlers populate `request.metrics`. The chat route now does this automatically; other routes can opt in by setting `(request as any).metrics = { providerId, modelId, modality, tokens?, errorCode? }`.
-- **Prometheus endpoint documented** — `:9464/metrics` (separate port, started by `TelemetryService`). The 7 metric series are now listed in `docs/DEPLOYMENT.md` with a sample scrape config.
+- **Prometheus endpoint documented** — `:9464/metrics` (separate port, started by `TelemetryService`). The 7 metric series are now listed in `docs/guides/DEPLOYMENT.md` with a sample scrape config.
 
 ### Documentation
 
 - `docs/CONFIGURATION.md` — new "Server Limits" table with all 7 new env vars.
-- `docs/DEPLOYMENT.md` — Metrics section with Prometheus scrape config, `docker-compose.yml` port mapping, `trustProxy` note in the nginx example, new Server Hardening checklist.
+- `docs/guides/DEPLOYMENT.md` — Metrics section with Prometheus scrape config, `docker-compose.yml` port mapping, `trustProxy` note in the nginx example, new Server Hardening checklist.
 - `.env.example` — all 7 new env vars documented with format hints.
 
 ### Testing
@@ -244,7 +244,7 @@ All six are validated by `validateStartupConfig()` in `apps/gateway/src/main.ts`
   docs/README previously claimed).
 
 ### Documentation
-- `docs/AI_PROVIDER_REFERENCE.md`: updated header to reflect the actual
+- `docs/reference/AI_PROVIDER_REFERENCE.md`: updated header to reflect the actual
   adapter inventory (18 adapters + `GenericOpenAIAdapter` at the time) with a
   cross-reference to `services/adapters/src/index.ts`.
 - `README.md`: corrected the "70+ providers" line to enumerate the real
@@ -258,13 +258,13 @@ All six are validated by `validateStartupConfig()` in `apps/gateway/src/main.ts`
 
 ### Documentation
 - Rewrote `README.md` with accurate Bun-first quickstart, architecture diagram, full API endpoint reference, meta-model aliases, and distribution section.
-- Rewrote `docs/ARCHITECTURE.md` with accurate technology stack (SQLite, Bun, Fastify — no Redis/Postgres), detailed request flow diagram, package boundaries, adapter architecture, router pipeline stages, and security model.
+- Rewrote `docs/architecture/ARCHITECTURE.md` with accurate technology stack (SQLite, Bun, Fastify — no Redis/Postgres), detailed request flow diagram, package boundaries, adapter architecture, router pipeline stages, and security model.
 - Rewrote `CLAUDE.md` as proper Claude Code project instructions (coding conventions, common gotchas, key files, architecture rules).
-- Rewrote `docs/DEPLOYMENT.md` with Bun, Docker, binary, and reverse proxy configurations plus production checklist.
+- Rewrote `docs/guides/DEPLOYMENT.md` with Bun, Docker, binary, and reverse proxy configurations plus production checklist.
 - Rewrote `docs/CONFIGURATION.md` with complete environment variable reference, all provider keys, and security notes.
-- Created `docs/DISTRIBUTION.md` — binary packaging, install scripts, CI/CD release workflow.
+- Created `docs/guides/DISTRIBUTION.md` — binary packaging, install scripts, CI/CD release workflow.
   - Created `docs/MCP.md` — MCP server setup, tools documented (8 at the time; the server now exposes 40+), client integration examples.
-- Created `docs/TESTING.md` — test suites, running tests, type checking, known issues.
+- Created `docs/guides/TESTING.md` — test suites, running tests, type checking, known issues.
 - Created `CONTRIBUTING.md` — contribution guidelines, branch naming, PR checklist.
 - Moved historical audit reports to `docs/archive/` (PHASE1_AUDIT, QA_SECURITY_REPORT, REFACTOR_REPORT, agents checklist).
 - Updated `docs/CHANGELOG.md` (this file).

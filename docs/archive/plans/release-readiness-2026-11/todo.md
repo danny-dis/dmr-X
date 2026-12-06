@@ -1,0 +1,257 @@
+# Full-feature release checklist
+
+Expanded from the reliability checklist at the user's request. Existing verification is historical; every release gate needs fresh evidence. Plan: docs/archive/plans/release-readiness-2026-11/plan.md. Contract: docs/guides/CONSTRAINTS.md.
+
+## Foundation
+- [x] Confirm actual deployed checkout and preserve original dirty checkout; create isolated candidate at f018fff.
+- [x] Research official MCP, provider quota, WCAG and overload contracts.
+- [x] Launch Sol/Terra/Luna and verify actual tool execution.
+- [ ] Complete fresh candidate GitNexus index; record upstream impacts before edits.
+- [ ] Frozen dependency install and dependency-order semantic build with exact runtime provenance.
+- [ ] Reconcile all advertised claims and code surfaces into feature matrix with owners and evidence.
+
+## Every workspace
+- [ ] `apps/gateway`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `apps/ui`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/adapters`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/agent-registry`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/agent-runtime`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/benchmark`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/billing`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/cache`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/federation`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/godmode`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/mcp-client`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/mcp-server`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/memory`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/needle-router`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/oauth`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/operator`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/plugin-loader-bootstrap`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/policy`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/prompts`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/quota`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/registry`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/router`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/sandbox`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/server-manager`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/telemetry`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/tool-search`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `services/workers`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `packages/agent-pc`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `packages/cli`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `packages/core`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `packages/db`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `packages/plugin-loader`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `packages/provider-catalog`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `packages/secrets`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `packages/tokenizers`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+- [ ] `packages/utils`: review all advertised functions, contracts, tests and applicable live journeys; record gaps and verification.
+
+## Every UI page file (expand nested modes/actions in feature matrix)
+- [ ] `apps/ui/src/pages/A2A.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/AgentIntegrations.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Antigravity.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Benchmarks.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Billing.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/ClaudeCode.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Codex.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Compression.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Connect.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/CostDashboard.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Credits.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Dashboard.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Federation.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/FusionPanel.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Health.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Infrastructure.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Integrations.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Marketplace.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Memory.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Models.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/ModelsScore.test.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/NeedleRouter.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/NotFound.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Observability.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/OpenCode.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Performance.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Playground.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Policies.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Providers.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Quota.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Requests.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Routing.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Runtime.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Sandbox.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Settings.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/SettingsTabs.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Tenants.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Tools.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Usage.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/Workers.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/agents/AgentAnalyticsPage.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/agents/AgentCreatePage.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/agents/AgentDetailPage.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/agents/AgentForm.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/agents/AgentsPage.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/agents/JobsPage.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/agents/RunTrace.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/free-tier/DiscoverKeyDialog.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/free-tier/FreeTierPage.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/free-tier/KeyPoolHealth.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/mcp/AddServerDialog.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/mcp/InstallDialog.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/mcp/McpDiscoverPage.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/mcp/McpNav.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/mcp/McpPage.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/mcp/McpSettingsPage.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/mcp/McpToolsPage.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+- [ ] `apps/ui/src/pages/mcp/TestResultPanel.tsx`: route/action wiring, responsive/keyboard/a11y, loading/empty/error/cancel/recovery, verified results.
+
+## Every gateway route file (expand registered methods in feature matrix)
+- [ ] `apps/gateway/src/routes/3d.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/a2a-proxy.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/admin-ssrf.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/admin.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/agent-chat-loop.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/agent-chat.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/agent-dispatch.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/agent.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/agentic.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/anthropic.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/audio-separation.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/audio.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/bandit.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/chat.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/cloudcode.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/compression.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/context.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/conversation.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/count-tokens.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/embeddings.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/gemini.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/godmode-options.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/godmode.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/images.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/job.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/mcp-admin.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/models.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/moderation.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/ocr.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/prompt.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/rerank.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/route.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/shared-schemas.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/skill.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/tools.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/validate.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/video.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+- [ ] `apps/gateway/src/routes/workflow.routes.ts`: schema/auth/ownership, happy path, failures, cancellations and consumer compatibility.
+
+## Existing unfinished work: mandatory completion lane
+- [ ] Inventory every DMR-X worktree/branch/stash and unique loose source/test change; preserve raw bytes before integration.
+- [ ] Reconcile all unfinished TODO/checklists/plans/handovers and prior repair reports by content, not titles/age.
+- [ ] Assign each genuine unfinished item a stable ID, owner, missing behavior, dependency and acceptance in completion/unfinished-work.json.
+- [ ] Finish dependency-ready work in thin slices with fresh regressions, impact analysis and independent review.
+- [ ] Integrate reusable reviewed repairs without overwriting newer safety fixes; retain all functionality.
+- [ ] Every historical work item has verified completion or an explicit unresolved blocker; never mark blocked work complete.
+
+## Historical finishing slices — acceptance ledger
+
+Stable IDs and acceptance criteria: external evidence `completion/unfinished-work.json`. Every slice remains open until its complete acceptance is verified; partial repairs and preserved branches are not completion. Latest assignments: security migration, fatal-crash handling and browser qualification; all remain subject to independent acceptance.
+
+- [ ] `DW-FRESH-READS` — Integrate fresh cross-turn file reads and bounded authenticated MCP dispatch
+- [ ] `DW-FALLBACK-TERMINALS` — Integrate terminal deadline, safe diagnostics and no-late-hedge repairs
+- [ ] `DW-NAMED-MCP` — Integrate exact authorized named-agent targeting
+- [ ] `DW-OWNED-CANCEL` — Integrate native cancellation through admission, Router and physical transport
+- [ ] `DW-BUFFERED-CAPS` — Integrate selected-model buffered output budgets before admission
+- [ ] `DW-STREAM-CAPS` — Finish ordinary-stream output cap and reservation parity
+- [ ] `DW-ANTHROPIC-ACCOUNTING` — Recover canonical accounted Anthropic ordinary-stream successor
+- [ ] `DW-CREDIT-CONTENTION` — Recover reviewed credit contention/rollback successor
+- [ ] `DW-BOOT-OWNERSHIP` — Integrate serialized authoritative provider boot/admin ownership
+- [ ] `DW-DISCOVERY-POLICY` — Integrate persisted routing policy and serving-preserving discovery
+- [ ] `DW-SHARING` — Integrate generation-bound opt-in read-only session sharing
+- [ ] `DW-TEAMS` — Integrate named owned teams and durable queued job intake
+- [ ] `DW-TEAM-FOREIGN-DELIVERY` — Restore foreign-tenant completed-team deliver rejection regression
+- [ ] `DW-RESPONSES` — Integrate complete stateless text/function Responses bridge
+- [ ] `DW-GEMINI-COUNT` — Integrate Gemini flat/wrapped local countTokens
+- [ ] `DW-WAKE-LEASE` — Integrate explicit idle wake lease renewal
+- [ ] `DW-TEMPLATES` — Integrate safe editable consultant starters
+- [ ] `DW-RUNTIME-METRICS` — Use real in-flight activity instead of deployed instance count
+- [ ] `DW-RUNTIME-HEALTH` — Render degraded/unknown system health with non-success tones
+- [ ] `DW-COLLAB-PRIVACY` — Integrate reviewed privacy-first UI identity retirement and full panels
+- [ ] `DW-COLLAB-TIMERS` — Resolve supplementary ReactQuery scheduler timer provenance
+- [ ] `DW-COLD-START` — Finish async cold-start shared lease and Windows child ownership
+- [ ] `DW-GODMODE-DEADLINE` — Qualify whole-run Godmode readiness/body/fallback deadline plumbing
+- [ ] `DW-WRAP-DIVERSITY` — Finish bounded tenant/provider successful-winner diversity and served identity
+- [ ] `DW-MCP-DISCOVERY` — Qualify and integrate optional/scoped MCP startup discovery
+- [ ] `DW-TELEMETRY` — Fix real request metrics and tracer reinit delivery
+- [ ] `DW-REQUEST-HEALTH` — Separate deterministic request/tool errors from provider availability
+- [ ] `DW-RETRY-RESET` — Respect genuine Retry-After without repeated clamp dispatch
+- [ ] `DW-QUOTA-DOMAIN` — Establish authoritative shared-account exhaustion ownership contract
+- [ ] `DW-FREE-RECORDS` — Carry free credential authority/tier across all attempts and auxiliaries
+- [ ] `DW-GOOGLE-CONTROLS` — Preserve explicit Google reasoning/output controls and honest unknown stream usage
+- [ ] `DW-TOOL-TRUTH` — Normalize nested tool failures and evidence-bound action summaries
+- [ ] `DW-AGENT-SUMMARY` — Close preserved final-summary/settlement and uniqueToolCalls debt
+- [ ] `DW-SEMANTIC-DEBT` — Qualify strict owning scripts/integration/test semantic boundaries
+- [ ] `DW-COMPRESSION` — Integrate local Compression Studio with tenant-safe preview and budget facts
+- [ ] `DW-COMMENT-PARSER` — Integrate reviewed ECMAScript-aware comment stripping
+- [ ] `DW-COMBOS` — Finish full Routing Combo settings/planner/dispatch/browser path
+- [ ] `DW-CATALOG-REGIONAL` — Reconcile24 provider proposals with existing canonical catalog identities
+- [ ] `DW-JEV` — Account for Jev decision-workload spec versus missing classifier integration
+- [ ] `DW-MIGRATION` — Finish fail-closed history preflight and legacy checksum provenance
+- [ ] `DW-SECURITY-DEPS` — Reconcile composed MCP/Vite/Zod dependency remediation and body compatibility
+- [ ] `DW-NODE-CLONE` — Qualify Node Request/clone hook cancellation lifetime or block affected runtime
+- [ ] `DW-LAUNCHER-PORTS` — Recover alternate-launcher endpoint/default/help corrections
+- [ ] `DW-SKILL-CAPTURE` — Close L5 tracker against existing analyzer and missing automatic lifecycle proof
+- [ ] `DW-CLUSTER` — Wire advertised cluster strategy without bypassing hard eligibility
+- [ ] `DW-FEDERATION` — Wire cross-instance request routing separately from peer health
+- [ ] `DW-CONSUL` — Complete promised Consul discovery or explicitly resolve unsupported contract
+- [ ] `DW-PLUGIN-DI` — Finish plugin dependency injection and supported MCP lifecycle composition
+- [ ] `DW-SDK-CORE` — Retain MIT core-types extraction and schema-generation promise
+- [ ] `DW-SDK-GO-OBS` — Finish Go observability follow-up distinct from Python callbacks
+- [ ] `DW-SDK-GUARDRAILS` — Reconcile SDK guardrails promised input/output/stream events
+- [ ] `DW-SDK-ENTERPRISE` — Reconcile enterprise SDK identity/admin/RBAC/audit promises
+- [ ] `DW-BENCHMARK-ALERTS` — Add benchmark failure-rate alert promised in roadmap
+- [ ] `DW-UI-ATTACHMENTS` — Finish actual Playground attachment transport
+- [ ] `DW-CLI-ALL` — Resolve advertised setup --all missing option
+- [ ] `DW-ONBOARDING` — Unify beginner quickstart and separate tenant/admin credentials
+- [ ] `DW-RELEASE-ORDER` — Integrate reviewed publication-after-smoke workflow successor
+- [ ] `DW-PACKAGING` — Reconcile release binary/archive/installer contract and version cohort
+- [ ] `DW-GLOBAL-GATES` — Fresh exact-composition global qualification, not checklist completion
+- [ ] `DW-DEPLOYMENT` — Separate final artifact deployment/rollback and original-journey replay
+- [ ] `DW-PRESERVATION` — Retain all loose variants, stashes, archives and inaccessible worktree unknowns
+- [ ] `DW-CHAT-THINKING` — Integrate private-thinking consumption and settle-before-success chat overlay
+- [ ] `DW-ZOD-TYPES` — Remove remaining Zod/schema typing stubs after compatible type contract
+- [ ] `DW-ALERT-PERSIST` — Resolve UI alert acknowledgment persistence TODO against real backend
+
+## Product surfaces and journeys
+- [ ] Every MCP advertised tool/transport and aggregation path: initialize/list/call, useful result, scoped auth/Origin, named-agent identity, beginner setup.
+- [ ] A2A discovery/auth/tasks/stream/artifacts/cancellation interoperability.
+- [ ] AaaS create/deploy/chat/tool/workspace/readback/cancel/recover/retire lifecycle.
+- [ ] Agent skills, memory, schedules/jobs, checkpoints, subagents/teams, evaluations and resource controls.
+- [ ] Text/vision/embedding/reranking/speech/specialist-generation modalities, with honest unavailable-provider blockers.
+- [ ] Every routing objective: free-only/free-first/economics/local/privacy/quality/latency constraints across retries and auxiliaries.
+- [ ] Tenant isolation, credentials redaction, auth, quotas, same-PID activation, correct failure scope and recovery.
+- [ ] SDKs, CLI commands, examples and documented first-run instructions exercised.
+- [ ] DB migration compatibility/integrity, backup/restore, Docker/Compose/Helm/infra, supervision and monitoring.
+
+## Fresh release gates
+- [ ] Full lint: zero errors, warnings disclosed, no suppressions added.
+- [ ] All owning semantic type checks and real UI tsconfig.app.json pass.
+- [ ] Full native suite: actual exit and executed/passed/failed/skipped counts reconciled.
+- [ ] Full unit suite: every discovered file accounted for; no weakened tests or hidden retries.
+- [ ] MCP isolated and UI test suites execute and pass.
+- [ ] E2E/production-auth negative tests execute against isolated state; provider skips not counted as success.
+- [ ] Dependency audit high/critical clear; redacted secret/security scan and review complete.
+- [ ] Catalog sync, SDK tests and release preflight guards pass.
+- [ ] Production UI/artifacts build from exact reviewed source; clean install separately proven.
+- [ ] Core browser journeys have zero serious/critical automated accessibility findings plus manual keyboard checks.
+- [ ] Free-only credential-record AND model admission proven before bounded live cohort (initial30 physical attempts, concurrency1).
+- [ ] Useful real-provider chat/stream/tool/AaaS results independently verified, all attempts/errors retained.
+- [ ] Controlled quota/503/bad-key/disconnect/deadline/cancel/restart recovery validated without quota bypass.
+- [ ] Latency percentiles, memory trend, queue/retry limits, UI bundles and bounded soak measured against baseline.
+- [ ] Independent exact-source review has zero unresolved blocking findings.
+- [ ] GitNexus detect-changes before scoped commits; unrelated WIP retained.
+- [ ] Remote CI verified separately from local results; publication scope explicit.
+- [ ] Local deployment backup/rollback and exact served artifact readback; original user journeys replayed successfully.

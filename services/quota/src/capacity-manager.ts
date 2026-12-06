@@ -10,7 +10,7 @@
  *              → atomic reservation → dispatch → reconcile actual usage
  *              → release unused reservation
  *
- * See docs/DMRX-FREE-INFERENCE-IMPLEMENTATION-PLAN.md Phase 2.
+ * See docs/archive/plans/DMRX-FREE-INFERENCE-IMPLEMENTATION-PLAN.md Phase 2.
  */
 
 import {

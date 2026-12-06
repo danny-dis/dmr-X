@@ -103,7 +103,7 @@ def main():
     log(f"  GET  /v1/agents              - List")
     log(f"  POST /v1/agents/:id/deploy   - Deploy")
     log(f"  POST /v1/agents/:id/chat     - Chat")
-    log(f"\nFull report: docs/AGENT-RUNTIME-REPORT.md")
+    log(f"\nFull report: docs/archive/reports/AGENT-RUNTIME-REPORT.md")
     log(f"{'='*70}")
 
 if __name__ == "__main__":

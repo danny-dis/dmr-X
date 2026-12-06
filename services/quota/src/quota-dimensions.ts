@@ -7,7 +7,7 @@
  * stale, probing, and cooling-down capacity — so that `free_only` can never
  * treat unknown/stale as unlimited.
  *
- * See docs/DMRX-FREE-INFERENCE-IMPLEMENTATION-PLAN.md Phase 1.
+ * See docs/archive/plans/DMRX-FREE-INFERENCE-IMPLEMENTATION-PLAN.md Phase 1.
  */
 
 // ---------------------------------------------------------------------------

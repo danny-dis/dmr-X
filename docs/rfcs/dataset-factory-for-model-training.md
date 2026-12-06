@@ -217,6 +217,25 @@ Add image/audio/video/code-specialized payload references and modality-specific 
 5. Determine the cleanest process boundary and license for a potentially separately licensed Dataset Factory package before code is placed in the repository.
 6. Review the repository's current GPL-2.0 obligations and contributor ownership before choosing a different license.
 
+## Licensing boundary
+
+The DMR-X root `LICENSE` is GNU GPL version 2 and `package.json` declares `GPL-2.0`. Nothing in this RFC changes the license of DMR-X or asserts that a new component is already separately licensed, so SPDX identifiers in source files need care when shared code is reused.
+
+A separate license for the Dataset Factory is possible in principle, but a directory name or a second LICENSE file does not by itself establish a legally independent work. The answer depends on copyright ownership, existing contributions, how the code is derived from or combined with DMR-X, its dependencies, and applicable law. The repository has multiple contributors and third-party components, and the project owner cannot unilaterally relicense other contributors' copyrighted contributions unless the necessary rights have been granted. Until ownership and dependency review is complete, treat separate licensing as a design constraint to preserve, not a legal conclusion. Get legal review before choosing a structure for release.
+
+If separate licensing becomes a real objective, keep the boundary real. Build the Dataset Factory as a separately buildable package or service behind a documented, stable API, preferably an independent process boundary (HTTP, gRPC, CLI, or event contract) instead of source-level copying or tightly linked internals. A process boundary is useful architecture, not an automatic legal safe harbor. Keep it dependency-light: avoid importing GPL-covered DMR-X internals into the separately licensed component, and define any neutral event or schema package only after reviewing its own copyright and license. Track authorship and origins for every file, and do not copy code into the new component unless its license permits the intended licensing. If all included code is wholly owned or the relevant rights are cleared, select a package-specific license, put a clear notice in the package README and source files, and keep the root GPL-2.0 notice for the existing project. Audit direct and transitive dependency licenses and their distribution conditions before publishing. Keep software and data separate in the paperwork: dataset content, schemas, generated datasets, model weights and adapters, and the Dataset Factory source are different artifacts and may carry different terms, and the software license does not automatically license collected data or trained weights. Document which directories and files each license covers, what the API boundary means, and include SPDX identifiers plus a license inventory.
+
+License choices worth weighing, only where the rights allow them:
+
+- Apache-2.0 for an independently licensed service or package, for the express patent grant and because it is commonly accepted for commercial infrastructure.
+- MIT for a small, independently owned component. Simpler than Apache-2.0, with fewer explicit patent terms.
+- GPL-2.0 for the package, which keeps the component aligned with the current repository license and avoids a second licensing family.
+- Commercial dual licensing, only where the licensor actually holds sufficient rights to offer the same owned code under alternate terms.
+
+Do not choose a proprietary or custom license merely to stop competitors using the data or service. If the goal is to protect dataset contents, control access and terms for those datasets separately. If the goal is to monetize the software, choose a deliberate open-source or source-available strategy with legal advice.
+
+The decision this RFC needs before implementation is whether the Dataset Factory is a first-party GPL-2.0 package inside DMR-X, or a separately maintained service with its own license and API boundary. Open decision 6 above covers the ownership review that has to come first either way.
+
 ## Success metric
 
 The feature succeeds when it can produce a reproducible, permission-cleared dataset whose use measurably improves a downstream model or routing policy on held-out evaluations, while preserving provenance, privacy, and rollback—not merely when it collects a large volume of logs.

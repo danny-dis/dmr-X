@@ -1,268 +1,129 @@
-# ⚡ DMR-X
+# DMR-X
 
-<p align="center">
-  <strong>The AI Gateway · Adaptive Router · Agent Runtime</strong><br/>
-  One interface for models, providers, inference economics, and agent execution.
-</p>
+DMR-X is a self-hosted AI gateway. Clients send OpenAI-compatible requests to one endpoint and the gateway converts between wire formats, picks a provider and model, retries the next candidate when one fails, and records what each tenant spent. It runs as a single Bun process backed by one SQLite file. There is no Redis, Postgres, or message queue to operate.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/status-active-00c853?style=for-the-badge" alt="status" />
-  <img src="https://img.shields.io/badge/runtime-Bun-f9f1e1?style=for-the-badge&logo=bun&logoColor=black" alt="Bun" />
-  <img src="https://img.shields.io/badge/TypeScript-5.x-3178c6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/MCP-compatible-7c3aed?style=for-the-badge" alt="MCP" />
-  <img src="https://img.shields.io/badge/A2A-ready-2563eb?style=for-the-badge" alt="A2A" />
-</p>
+The gateway is the product. Around it sit a web dashboard, an MCP server with A2A support, an optional agent runtime, and Python and Go SDKs. All of them talk to the same gateway.
 
-DMR-X is an **independent, local-first AI infrastructure platform** between applications/agents and AI execution. It normalizes provider interfaces, selects the best execution path for each request, manages cost/quality/latency/privacy trade-offs, and can optionally run isolated agents. It treats cloud APIs, free tiers, trials, promotional credits, local runtimes, browser WebGPU, media jobs, and future neural resources as one schedulable inference fleet.
+Current release: v0.5.22. The catalog in `packages/provider-catalog` lists 145 provider templates, and 46 concrete adapters ship in `services/adapters`. Templates without a dedicated adapter still work through the generic OpenAI and Anthropic adapters as soon as you configure a base URL and a key.
 
-**ATHENA, ARGUS, Ghost Factory, Claude Code, Codex, and unrelated applications can all use DMR-X. None are dependencies.**
+DMR-X stands on its own. ATHENA, ARGUS, Ghost Factory, Claude Code, Codex, and your own applications can all call it, and none of them are required for it to run.
 
----
+## Quick start
 
-## 🧠 What DMR-X does
-
-```text
-Application / Agent / Coding Agent
-              │
-              ▼
-       ┌──────────────┐
-       │    DMR-X     │
-       │              │
-       │ Gateway      │
-       │ Policy       │
-       │ Capabilities │
-       │ Router       │
-       │ Economics    │
-       │ Reliability  │
-       │ Evaluation   │
-       └──────┬───────┘
-              │
-       ┌──────┼──────────────┐
-       ▼      ▼              ▼
-     Local  Economy       Frontier
-     models models         models
-
-Optional:
-Application → Agent Runtime → DMR-X Gateway → model/provider
-```
-
-The core question is:
-
-> **Given an AI workload and its constraints, what is the best way to execute it?**
-
-DMR-X optimizes across **capability, quality, cost, latency, reliability, privacy, locality, modality, context, and historical performance**.
-
----
-
-## ✨ Core capabilities
-
-- 🔀 **Adaptive model routing** — capability-aware selection, constraints, fallbacks, reliability and learned performance.
-- 💸 **Inference economics** — free-only, free-first, cheapest-acceptable and quality-per-dollar strategies.
-- 🏠 **Local-first execution** — route sensitive or cost-sensitive workloads to local infrastructure.
-- 🛡️ **Privacy-aware routing** — sensitivity classification, PII redaction/tokenization and fail-closed privacy constraints.
-- 🌐 **Provider abstraction** — one gateway across cloud, local, frontier and specialist providers.
-- 🔌 **MCP** — expose DMR-X capabilities and optionally aggregate external MCP tools.
-- 🤝 **A2A** — communicate with independent agents using the Agent2Agent protocol.
-- 🤖 **Agent Runtime** — persistent or ephemeral agents with isolation, sessions, skills, scheduling and resource controls.
-- 📊 **Evaluation + observability** — routing traces, cost, latency, reliability, outcomes and audit.
-- 🧪 **Benchmarking** — compare models/providers by task and capability instead of one global leaderboard.
-- 🎛️ **Multi-tenant controls** — keys, quotas, policies, budgets and usage accounting.
-- 🎨 **Multimodal infrastructure** — text, vision, embeddings, reranking, speech, diffusion/media jobs, search, decision/verification workloads and specialist inference.
-- 🆓 **Universal free-resource fleet** — recurring quotas, account credits, trials, IP/device capacity and provider-specific entitlements are modeled separately with provenance and live verification.
-
----
-
-## 💰 Free and cheap inference
-
-Cheap inference is a **first-class DMR-X use case**.
-
-A caller can express an objective such as:
-
-```text
-free-only
-free-first
-cheapest-acceptable
-best-quality-per-dollar
-lowest-latency
-local-only
-privacy-required
-best-available
-```
-
-DMR-X then searches the eligible model/provider pool instead of forcing the application to maintain its own provider logic.
-
-This is particularly valuable for coding agents and autonomous systems where hundreds or thousands of inference calls can dominate operating cost.
-
----
-
-## 🤖 Agent Runtime
-
-The Runtime is optional reusable execution infrastructure. It does **not** turn DMR-X into an application-level sovereign orchestrator.
-
-A workload can request an ephemeral specialist:
-
-```text
-Create temporary research agent
-        ↓
-Provision isolated workspace/browser
-        ↓
-Attach scoped tools + capabilities
-        ↓
-Run with TTL + resource/budget limits
-        ↓
-Use DMR-X for inference
-        ↓
-Return results/artifacts
-        ↓
-Destroy agent
-```
-
-Runtime responsibilities include lifecycle, isolation, sessions, checkpoint/recovery, scheduling, skills, subagents, resource limits, evaluation and portability.
-
-**Runtime executes. Gateway routes. The calling application remains responsible for its own higher-level authorization/governance.**
-
----
-
-## 🔌 MCP and 🤝 A2A
-
-### MCP
-
-DMR-X exposes routing and agent capabilities through MCP and can optionally aggregate external MCP servers.
-
-MCP is an **interface/tool interoperability layer**, not DMR-X's internal decision-making brain.
-
-### A2A
-
-DMR-X can expose and consume agent capabilities through A2A, including task lifecycle, streaming, cancellation and artifacts.
-
-A2A is an **interoperability boundary**, not a replacement for application orchestration.
-
----
-
-## 🧩 Architecture boundaries
-
-These rules are intentional and should not drift:
-
-1. **DMR-X is independently deployable.**
-2. **DMR-X does not require SMS/Sovereign Mind.**
-3. **DMR-X does not own ATHENA's lattice or governance.**
-4. **DMR-X does not replace application-level orchestration.**
-5. **Gateway owns model/provider routing.**
-6. **Runtime owns reusable agent execution infrastructure.**
-7. **MCP exposes capabilities/tools.**
-8. **A2A interoperates with independent agents.**
-9. **Any application can consume DMR-X without adopting the rest of the ecosystem.**
-
----
-
-## 🚀 Quick start
+You need Bun 1.4.3. The version is pinned in `package.json`, and the lockfile was generated with it, so use that version rather than whatever Bun happens to be current.
 
 ```bash
 git clone https://github.com/danny-dis/dmr-X.git
 cd dmr-X
-bun install
+bun install --frozen-lockfile
 cp .env.example .env
+```
+
+For local development, set `DMRX_LOCAL_MODE=true` in `.env` so tenant API keys are not required, then start the gateway:
+
+```bash
 bun run dev:gateway
 ```
 
-Gateway: `http://localhost:3000`
+The gateway listens on http://127.0.0.1:3000. Check `GET /livez` for a liveness answer and `GET /healthz` for database, candidate, and memory status. Send a first request through a meta-model and the router will pick a candidate for you:
 
-### Docker
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model": "auto", "messages": [{"role": "user", "content": "Say hello"}]}'
+```
+
+The UI dev server runs separately when you want it (`bun run dev:ui`, port 4200, proxying `/v1` calls to the gateway). In production the gateway serves the built UI itself, so build it once with `bun run build:ui` and the gateway handles the rest.
+
+With Docker, Compose expects three values from your environment because the container runs in production mode: `DMRX_ADMIN_API_KEY` (at least 32 characters), `DMRX_ENCRYPTION_KEY` (64 hex characters), and `DMRX_CORS_ORIGIN` (explicit origins, never `*`).
 
 ```bash
 docker compose up -d
 ```
 
-Configure at least one provider, or connect local infrastructure such as Ollama or an OpenAI-compatible local server.
+Data persists in the `dmr-x-data` volume mounted at `/app/data`. That mount is load-bearing. The database file lives there, and a container without it starts empty on every recreation.
 
----
+## What the gateway does
 
-## 🧑‍💻 Coding-agent friendly
+Requests arrive in OpenAI, Anthropic, Gemini, or CloudCode wire formats. The gateway converts them to one internal representation, routes them, and converts the reply back. Streaming works over SSE in each format.
 
-DMR-X is designed to sit **under** existing coding/agent clients:
+Routing is where most of the code lives. For each request the router scores live candidates on health, rate-limit headroom, recent failures, cost, and latency, then applies your constraints: a quality target (`frontier`, `balanced`, or `economy` through the `X-Quality-Target` header), a free-tier strategy, and any provider allowlist you configured. A bandit sampler keeps learning from outcomes. When the first pick fails, the fallback chain tries the next candidates inside the request deadline, and the chat response carries a `dmrx_fallback` object saying where the request landed.
 
-```text
-Claude Code ─┐
-Codex ───────┼──→ DMR-X ──→ models/providers
-Your App ────┘
-```
+You can also skip auto-routing. Naming a model as `provider/model` pins the request to that provider. Agent definitions can pin `preferredModel` and a `modelTier` (`auto`, `premium`, or `budget`) for that agent alone. The full set of controls is in the [configuration guide](docs/guides/CONFIGURATION.md).
 
-The client keeps its own workflow and agent behavior. DMR-X provides the inference infrastructure beneath it, including model abstraction, routing, fallback and cost optimization.
+Costs stay visible. Usage is accounted per tenant API key with rate limits and budgets, and free-tier handling treats unknown pricing as unknown rather than free. Local providers such as Ollama fit the same routing as hosted ones; see the [provider reference](docs/reference/AI_PROVIDER_REFERENCE.md) for the catalog.
 
----
+## Agents, MCP, and A2A
 
-## 🏗️ Repository
+The agent runtime is optional infrastructure for running agents through the gateway. It owns sessions, scheduling, skills, and resource limits. The calling application still owns its own authorization and workflow decisions. Runtime executes, gateway routes, and that split is deliberate.
+
+The MCP server runs as a sidecar the gateway can start for you (`DMRX_MCP_AUTOSTART`, default on). It exposes DMR-X tools over stdio, SSE, and HTTP, and can aggregate external MCP servers behind one tool list. The same sidecar serves A2A: an Agent Card at `/.well-known/agent-card.json`, task creation and cancellation, streaming, and push notifications, with per-principal ownership so one caller's tasks stay invisible to another. Details are in the [A2A reference](docs/reference/A2A.md) and the [agent runtime guide](docs/architecture/AGENT-RUNTIME.md).
+
+Coding agents sit above all of this. Point Claude Code, Codex, or your own client at the gateway base URL and it behaves like any OpenAI-compatible endpoint. The client keeps its workflow. DMR-X handles model selection underneath it.
+
+## Repository layout
 
 ```text
 dmr-X/
-├── apps/                 # Gateway + web UI
-├── packages/             # Shared libraries, CLI, secrets, catalogs
-├── services/
-│   ├── adapters/         # Provider adapters
-│   ├── router/           # Routing intelligence
-│   ├── registry/         # Models/providers
-│   ├── policy/           # Policy + RBAC
-│   ├── quota/            # Rate/quota controls
-│   ├── billing/          # Usage/economics
-│   ├── benchmark/        # Benchmark/evaluation
-│   ├── telemetry/        # Metrics/tracing/audit
-│   ├── mcp-server/       # MCP + A2A
-│   ├── agent-runtime/    # Reusable agent execution
-│   ├── agent-registry/   # Agent definitions
-│   ├── skill-registry/   # Skills
-│   └── tool-search/      # Tool discovery
-├── tests/                # Unit + E2E
-├── docs/                 # Canonical + implementation docs
-├── helm/                 # Kubernetes
-├── monitoring/           # Observability
-└── infra/                # Infrastructure configuration
+  apps/
+    gateway/      HTTP gateway, routes, admin API
+    ui/           React dashboard (served by the gateway in production)
+  packages/
+    core/         shared types and errors
+    db/           SQLite storage and 86 migrations
+    provider-catalog/
+    cli/          dmrx setup/install commands
+    utils/ tokenizers/ secrets/ adapters helpers and more
+  services/
+    adapters/     46 provider adapters
+    router/       scoring, fallback, economy, sticky sessions
+    quota/ billing/ policy/ registry/ telemetry/
+    agent-runtime/ agent-registry/
+    mcp-server/   MCP + A2A sidecar
+    federation/ godmode/ sandbox/ workers/ and others
+  sdks/           Python and Go clients
+  tests/          unit, native Bun, MCP-isolated, UI, and e2e suites
+  docs/           start at docs/README.md
+  helm/ monitoring/ infra/ scripts/
 ```
 
----
+DMR-X deploys on its own. It does not need the rest of any larger ecosystem, it does not own another system's governance, and the gateway never replaces the calling application's own orchestration. MCP exposes tools to agents. A2A talks to independent agents. Routing stays in the gateway.
 
-## 📚 Documentation
+## Development
 
-**Start here:**
+Install dependencies once with `bun install --frozen-lockfile`. The root scripts cover the daily loop:
 
-| Document | Purpose |
-|---|---|
-| [`DMRX-PRODUCT-AND-ARCHITECTURE.md`](docs/DMRX-PRODUCT-AND-ARCHITECTURE.md) | Canonical product definition and architecture |
-| [`DMRX-RESEARCH-2026-09.md`](docs/DMRX-RESEARCH-2026-09.md) | Current research and decisions |
-| [`DMRX-UNIVERSAL-INFERENCE-RESOURCE-FLEET-2026-10.md`](docs/DMRX-UNIVERSAL-INFERENCE-RESOURCE-FLEET-2026-10.md) | Universal inference economics, free-lab research and resource-fleet architecture |
-| [`DMRX-ROADMAP-2026-09.md`](docs/DMRX-ROADMAP-2026-09.md) | Current implementation roadmap |
-| [`MCP-2026.md`](docs/MCP-2026.md) | MCP architecture/conformance target |
-| [`DMRX-MCP-FABRIC-2026.md`](docs/DMRX-MCP-FABRIC-2026.md) | 2026 MCP gateway/fabric architecture and implementation plan |
-| [`A2A.md`](docs/A2A.md) | A2A architecture/conformance target |
-| [`AGENT-RUNTIME.md`](docs/AGENT-RUNTIME.md) | Agent Runtime specification |
-| [`DMRX-DOCS-INDEX.md`](docs/DMRX-DOCS-INDEX.md) | Documentation source-of-truth map |
+| Command | What it does |
+| --- | --- |
+| `bun run dev:gateway` | Gateway in watch mode on port 3000 |
+| `bun run dev:ui` | UI dev server on port 4200 |
+| `bun run build` | Build every workspace package |
+| `bun run build:ui` | Build the dashboard into `apps/gateway/public` |
+| `bun run test:unit` | Unit suite (3563 tests at v0.5.22) |
+| `bun run test:native` | Native Bun suites under `tests/native` |
+| `bun run test:ui` | Dashboard component tests |
+| `bun run test:e2e` | E2E against a live gateway. Needs `DMRX_RUN_E2E=true` and a running gateway. |
+| `bun run lint` | ESLint over the repo |
+| `bun run deslop` | Import-cycle and architecture rule checks |
+| `bun run deslop:please` | Architectural lint with baselined debt |
+| `bun run mcp:catalog:check` | Verify the generated MCP catalog is current |
 
-Implementation references are retained only where they describe code that still exists. Canonical documents win when there is a conflict.
+Tests run on one fork per project by design. The suites share module state in places, and the bounded workers keep a full run stable on a busy machine. A full unit run takes about ten minutes. That is the cost of the isolation model, not a hang.
 
----
+## Configuration and documentation
 
-## 🧭 Roadmap
+Copy `.env.example` to `.env` and read the [configuration guide](docs/guides/CONFIGURATION.md) alongside it. The example file is the authoritative variable list. Production mode (`NODE_ENV=production`) requires an admin key of at least 32 characters, a 64-hex-character encryption key, and explicit CORS origins. Local mode skips tenant authentication and must never face a network you do not control.
 
-**P0 — make routing excellent**
+Start at [docs/README.md](docs/README.md) for the full map. Day-to-day work items and open roadmap items live in [TODO.md](TODO.md) and [docs/roadmap.md](docs/roadmap.md). The [changelog](docs/CHANGELOG.md) records what changed in each release.
 
-Capability ontology · requirement vectors · deterministic routing policies · privacy routing · reliability intelligence · routing decision traces · free/economy allocator.
+## Releases
 
-**P1 — make it self-improving and production-grade**
+Each release publishes five binary archives (Linux, macOS, and Windows) plus two container images, `ghcr.io/danny-dis/dmr-x:<tag>` and the `-binary` variant. Images are signed and ship with an SBOM. The release workflow builds a draft first and verifies the unpacked binary and both containers before attaching anything, so a draft you can see has already booted. Maintainers publish drafts when they are ready; nothing goes public straight from CI.
 
-Outcome evaluation · attribution · contextual learning · task-specific tournaments · Runtime lifecycle/isolation/recovery · MCP/A2A conformance · distributed reliability.
+## Security
 
-**P2 — scale and optimize**
+Report vulnerabilities through [SECURITY.md](SECURITY.md). Provider keys are encrypted at rest when `DMRX_ENCRYPTION_KEY` is set. Without it, development mode stores keys in plaintext in the local database, which is one more reason local mode stays on your own machine.
 
-Semantic caching · streaming optimization · model/provider lifecycle automation · federation · chaos/load testing.
+## License
 
-See the canonical roadmap for the build order and acceptance gates.
-
----
-
-## 📄 License
-
-GPL-2.0
-
-<p align="center">
-  <strong>⚡ DMR-X</strong><br/>
-  <sub>Route intelligence to the right model, at the right cost, through the right execution path.</sub>
-</p>
+GPL-2.0. See [LICENSE](LICENSE) for the text and [LICENSES.md](LICENSES.md) for the dependency policy.

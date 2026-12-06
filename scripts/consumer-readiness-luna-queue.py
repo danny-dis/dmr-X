@@ -13,7 +13,7 @@ import time
 import psutil
 ROOT = Path(__file__).resolve().parents[1]
 WORKERS = ROOT.parent / 'DMR-X-readiness-workers'
-STATE = ROOT / 'reports/consumer-readiness-luna-queue.json'
+STATE = ROOT / 'docs/archive/reports/consumer-readiness-luna-queue.json'
 CLI_ROOT = Path('C:/Users/pc/AppData/Local/hermes/hermes-agent')
 LANES = ['runtime', 'teams', 'ui', 'gateway']
 state = {'model':'gpt-6-luna', 'provider':'openai-codex', 'runner_pid':os.getpid(), 'lanes':[], 'status':'starting'}

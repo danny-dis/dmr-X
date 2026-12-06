@@ -34,6 +34,6 @@ for name, argv in checks:
             code = 124
     record = {'name': name, 'argv': argv, 'exit': code, 'duration_seconds': round(time.time() - started, 2), 'log': str(log)}
     records.append(record)
-    (ROOT / 'reports/readiness-headroom-gates.json').write_text(json.dumps(records, indent=2), encoding='utf-8')
+    (ROOT / 'docs/archive/reports/readiness-headroom-gates.json').write_text(json.dumps(records, indent=2), encoding='utf-8')
     print(json.dumps(record), flush=True)
 raise SystemExit(1 if any(item['exit'] != 0 for item in records) else 0)

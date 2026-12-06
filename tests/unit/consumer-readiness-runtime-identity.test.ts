@@ -10,6 +10,6 @@ it('records the actual test worker runtime instead of inferring it from the laun
     nativeBun: typeof process.versions.bun === 'string',
   };
   console.error('[dmrx-readiness-runner]', JSON.stringify(metadata));
-  writeFileSync(resolve(__dirname, '../../reports/consumer-readiness-test-runtime.json'), JSON.stringify(metadata, null, 2));
+  writeFileSync(resolve(__dirname, '../../docs/archive/reports/consumer-readiness-test-runtime.json'), JSON.stringify(metadata, null, 2));
   expect(metadata.execPath).toBeTruthy();
 });

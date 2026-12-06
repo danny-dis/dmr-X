@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 import websocket
 
-out = Path('reports/consumer-readiness-browser')
+out = Path('docs/archive/reports/consumer-readiness-browser')
 out.mkdir(parents=True, exist_ok=True)
 sock = socket.socket()
 sock.bind(('127.0.0.1', 0))

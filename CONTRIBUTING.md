@@ -38,11 +38,11 @@
 
 ## Project Structure
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full monorepo layout and package dependency rules.
+See [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) for the full monorepo layout and package dependency rules.
 
 ## Testing
 
-See [docs/TESTING.md](docs/TESTING.md) for the testing guide.
+See [docs/guides/TESTING.md](docs/guides/TESTING.md) for the testing guide.
 
 ## Documentation
 

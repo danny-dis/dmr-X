@@ -20,7 +20,7 @@ import type { AdapterExecutor } from '../fallback/fallback-executor.js';
  * where a remote worker would pick up the job — the contract (`assignJob →
  * execute → completeJob`) is already in place.
  *
- * @see docs/ARCHITECTURE.md § "Intelligence Hierarchy"
+ * @see docs/architecture/ARCHITECTURE.md § "Intelligence Hierarchy"
  */
 export class WorkerPoolFanout {
   private workerId: string | null = null;

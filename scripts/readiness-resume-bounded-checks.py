@@ -9,7 +9,7 @@ import psutil
 ROOT = Path(__file__).resolve().parents[1]
 WORKERS = ROOT.parent / 'DMR-X-readiness-workers'
 BUN = str(Path.home() / '.bun/bin/bun.exe')
-OUT = ROOT / 'reports/readiness-resume-checks.json'
+OUT = ROOT / 'docs/archive/reports/readiness-resume-checks.json'
 records = []
 base = [BUN, 'vitest', 'run', '--config', 'vitest.config.ts', '--project', 'unit', '--maxWorkers', '1', '--reporter=json']
 checks = [
