@@ -1,11 +1,6 @@
-import { ProviderUnavailableError, ValidationError } from '@dmr-x/core';
-import { BadGatewayError, ServiceUnavailableError } from '@dmr-x/utils';
-import type { UnifiedRequest, RoutingPlan, UnifiedResponse, FreeTierStrategy, ProviderPreferences, ProviderModel } from '@dmr-x/core';
-import type { CandidateSet } from '@dmr-x/core';
-import type { PolicyService } from '@dmr-x/policy';
-import type { RateLimitService, QuotaService } from '@dmr-x/quota';
+import { ProviderUnavailableError, ValidationError, type UnifiedRequest, type RoutingPlan, type UnifiedResponse, type FreeTierStrategy, type ProviderPreferences, type ProviderModel, type CandidateSet } from '@dmr-x/core';
+import { BadGatewayError, ServiceUnavailableError, logger } from '@dmr-x/utils';
 import { keyRotationService } from '@dmr-x/quota';
-import { logger } from '@dmr-x/utils';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 
 import { ThompsonSampler, calculateReward } from './bandit/thompson-sampler.js';
@@ -17,38 +12,22 @@ import { TaskDecomposer } from './decomposer/task-decomposer.js';
 import { WorkerPoolFanout } from './decomposer/worker-pool-fanout.js';
 import { executeWithFallback, executeWithHedging, isModelOnErrorCooldown, type AdapterExecutor } from './fallback/fallback-executor.js';
 import { supportsInferenceAccounting, wrapAccountedExecutor, isInferenceSettlementError, type InferenceAccountingBoundary } from './inference-accounting.js';
-import { HandoverSummarizer, type SummarizationExecutor } from './handover/handover-summarizer.js';
+import { HandoverSummarizer } from './handover/handover-summarizer.js';
 import { getMetaModel, isFree, isMetaModel, resolveMetaModel } from './meta-models.js';
 import { getGuardrailEngine, type GuardrailEngine } from './guardrails/guardrail-engine.js';
 
 import { applyProviderPreferences, runPipeline, runDeterministicFilters, runPipelineFromFiltered, isStrictlyFreeCandidate } from './pipeline/pipeline.js';
 import { hashConversation, setStickyProvider } from './sticky/sticky-session.js';
 import { handleStickySession } from './sticky-session-handler.js';
+import type { RouterConfig } from './router-types.js';
+
+export type { RouterConfig };
 
 // The router shares the gateway's tracer instance (see services/telemetry/src/tracer.ts).
 // The OTel API resolves this lazily through the global provider, so it is always
 // safe to call tracer.startActiveSpan(...) — pre-SDK, the spans go to a no-op
 // provider and incur only the cost of one context lookup.
 const tracer = trace.getTracer('dmr-x-gateway', '0.5.0');
-
-export interface RouterConfig {
-  epsilon?: number;
-  defaultQualityTarget?: 'frontier' | 'balanced' | 'economy';
-  enableDecomposition?: boolean; // Enable task decomposition for complex prompts
-  decompositionThreshold?: number; // Min prompt length to trigger decomposition
-  enablePlanner?: boolean; // Enable STAY vs SWITCH planner (borrowed from workweave/router)
-  enableHandover?: boolean; // Enable handover summarization on model switches
-  rateLimitService?: RateLimitService;
-  quotaService?: QuotaService;
-  policyService?: PolicyService;
-  freeTierStrategy?: FreeTierStrategy;
-  /** Default cost filter for meta-model aliases ('all' or 'free'). Overridden by per-request x-cost-filter header. */
-  metaModelCostFilter?: 'free' | 'all';
-  onProviderSuccess?: (providerId: string) => void;
-  onProviderFailure?: (providerId: string) => void;
-  /** Executor for handover summarization (provides the LLM call) */
-  summarizationExecutor?: SummarizationExecutor;
-}
 
 /**
  * Brief backoff applied before retrying a request that failed with an

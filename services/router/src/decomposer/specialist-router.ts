@@ -1,5 +1,4 @@
-import type { CandidateSet, ProviderModel, FreeTierStrategy } from '@dmr-x/core';
-import type { Specialization, SpecializationProfile } from '@dmr-x/core';
+import type { CandidateSet, ProviderModel, FreeTierStrategy, Specialization, SpecializationProfile } from '@dmr-x/core';
 import {
   KNOWN_MODEL_SPECIALIZATIONS,
   getCostMultiplier,

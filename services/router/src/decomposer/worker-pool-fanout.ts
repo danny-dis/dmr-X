@@ -1,9 +1,8 @@
-import type { ProviderModel } from '@dmr-x/core';
-import type { UnifiedRequest, UnifiedResponse } from '@dmr-x/core';
+import type { ProviderModel, UnifiedRequest, UnifiedResponse } from '@dmr-x/core';
 import { logger } from '@dmr-x/utils';
 import { workersService, type WorkerJob } from '@dmr-x/workers';
 
-import type { SubTaskResult } from './composite-executor.js';
+import type { SubTaskResult } from './decomposer-types.js';
 import type { SubTask } from './task-decomposer.js';
 import type { AdapterExecutor } from '../fallback/fallback-executor.js';
 

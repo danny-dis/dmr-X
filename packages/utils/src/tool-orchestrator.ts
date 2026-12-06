@@ -9,26 +9,24 @@
 import {
   executeNextTurnParamsFunctions,
   applyNextTurnParamsToRequest,
+  type ToolDefinition,
 } from './next-turn-params.js';
-import type { ToolDefinition } from './next-turn-params.js';
 import {
   extractToolCallsFromResponse,
   responseHasToolCalls,
 } from './stream-transformers.js';
 import { isFunctionCallItem } from './stream-type-guards.js';
 import { executeTool, findToolByName } from './tool-executor.js';
-import type {
-  Tool,
-  APITool,
-  ToolExecutionResult,
-  OpenResponsesResult,
-  OutputFunctionCallItem,
-  InputsUnion,
+import {
+  hasExecuteFunction,
+  type Tool,
+  type APITool,
+  type ToolExecutionResult,
+  type OpenResponsesResult,
+  type OutputFunctionCallItem,
+  type InputsUnion,
+  type NextTurnRequest,
 } from './tool-types.js';
-import type {
-  NextTurnRequest,
-} from './tool-types.js';
-import { hasExecuteFunction } from './tool-types.js';
 import { buildTurnContext } from './turn-context.js';
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,35 @@
+# Existing architectural debt suppressed by `deslop-please-ts --allow`.
+# Fixing an entry here never fails CI; new issues not listed here fail.
+field-leak @dmr-x/adapters/src/base.adapter:BaseAdapter.config
+field-leak @dmr-x/adapters/src/base.adapter:BaseAdapter.credentialContext
+shallow-module @dmr-x/gateway/src/converters
+shallow-module @dmr-x/godmode
+shallow-module @dmr-x/godmode/src
+shallow-module @dmr-x/mcp-server/src/templates
+shallow-module @dmr-x/prompts
+shallow-module @dmr-x/prompts/src
+shallow-module @dmr-x/ui/src/components/domain
+shallow-module @dmr-x/ui/src/components/primitives
+shallow-module @dmr-x/ui/src/lib
+shallow-module @dmr-x/ui/src/lib/queries
+wide-directory apps/gateway/src/lib/
+wide-directory apps/gateway/src/routes/
+wide-directory apps/ui/src/components/domain/
+wide-directory apps/ui/src/components/playground/
+wide-directory apps/ui/src/components/primitives/
+wide-directory apps/ui/src/lib/queries/
+wide-directory apps/ui/src/pages/
+wide-directory packages/core/src/types/
+wide-directory packages/utils/src/
+wide-directory services/
+wide-directory services/adapters/src/
+wide-directory services/agent-runtime/src/
+wide-directory services/mcp-server/src/
+wide-directory services/quota/src/
+wide-directory services/registry/src/
+wide-directory services/router/src/
+long-file apps/gateway/src/routes/admin.routes.ts
+long-file apps/gateway/src/routes/tools.routes.ts
+long-file packages/db/src/migrations-data.ts
+long-file packages/provider-catalog/src/index.ts
+long-file services/mcp-server/src/server.ts

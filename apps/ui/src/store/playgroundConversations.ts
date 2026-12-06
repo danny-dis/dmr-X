@@ -1,18 +1,8 @@
 import { StateCreator } from 'zustand';
-import type {
-  PlaygroundState,
-  Conversation,
-} from './usePlaygroundStore';
+import type { ConversationsSlice, PlaygroundState } from './playground-types';
 import { api, apiPut } from '@/lib/api';
 
-export interface ConversationsSlice {
-  currentConversationId: string | null;
-  conversations: Conversation[];
-  createConversation: () => Promise<string>;
-  loadConversation: (id: string) => Promise<void>;
-  deleteConversation: (id: string) => Promise<void>;
-  renameConversation: (id: string, title: string) => Promise<void>;
-}
+export type { ConversationsSlice };
 
 export const createConversationsSlice: StateCreator<PlaygroundState, [], [], ConversationsSlice> = (set, get) => ({
   currentConversationId: null,

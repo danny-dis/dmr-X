@@ -1,4 +1,4 @@
-import type { AgentFormValues } from './AgentForm';
+import type { AgentFormValues } from './agent-form-types';
 
 export type AgentStarterTemplate = {
   id: 'research-consultant' | 'client-support' | 'project-coordinator';

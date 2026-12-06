@@ -2,7 +2,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { z } from 'zod';
 
 import { Button } from '@/components/primitives/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/primitives/Card';
@@ -15,35 +14,9 @@ import { Textarea } from '@/components/primitives/Textarea';
 import { useMcpTools } from '@/lib/queries/mcp';
 
 import { AGENT_STARTER_TEMPLATES } from './agent-templates';
+import { AgentFormSchema, type AgentFormValues } from './agent-form-types';
 
-/**
- * Mirrors the server's `AgentDefinitionCreateSchema`.
- *
- * react-hook-form and zod were already dependencies and entirely unused —
- * every form in the app was hand-rolled `useState` with no validation, so
- * invalid input only failed at the API. Validating against the same shape the
- * server enforces means the error appears next to the field that caused it.
- */
-const AgentFormSchema = z.object({
-  name: z
-    .string()
-    .min(1, 'Name is required')
-    .max(100, 'Name must be 100 characters or fewer'),
-  humanName: z.string().max(100).optional(),
-  description: z.string().max(2000).optional(),
-  systemPrompt: z.string().max(100_000).optional(),
-  personality: z.string().max(5000).optional(),
-  preferredModel: z.string().optional(),
-  modelTier: z.enum(['auto', 'premium', 'budget']),
-  category: z.string().optional(),
-  visibility: z.enum(['private', 'team', 'public']),
-  allowedTools: z.array(z.string()),
-  planMode: z.boolean(),
-  historyCompaction: z.boolean(),
-  verifyOnStop: z.boolean(),
-});
-
-export type AgentFormValues = z.infer<typeof AgentFormSchema>;
+export type { AgentFormValues };
 
 /** Built-in tools registered by the gateway's tool router. */
 const BUILTIN_TOOLS = [

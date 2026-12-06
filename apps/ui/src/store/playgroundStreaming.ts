@@ -1,19 +1,8 @@
 import { StateCreator } from 'zustand';
-import type {
-  PlaygroundState,
-  StreamingEvent,
-} from './usePlaygroundStore';
+import type { PlaygroundState, StreamingEvent, StreamingSlice } from './playground-types';
 import { apiPost } from '@/lib/api';
 
-export interface StreamingSlice {
-  isStreaming: boolean;
-  abortController: AbortController | null;
-  streamingEvents: StreamingEvent[];
-  cancelStreaming: () => void;
-  updateStreamingMessage: (content: string) => void;
-  addStreamingEvent: (event: StreamingEvent) => void;
-  clearStreamingEvents: () => void;
-}
+export type { StreamingSlice };
 
 export const createStreamingSlice: StateCreator<PlaygroundState, [], [], StreamingSlice> = (set, get) => ({
   isStreaming: false,

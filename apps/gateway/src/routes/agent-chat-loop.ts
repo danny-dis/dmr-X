@@ -228,7 +228,7 @@ export interface AgentChatLoopResult {
   }>;
 }
 
-interface RunAgentChatLoopArgs {
+export interface RunAgentChatLoopArgs {
   signal?: AbortSignal;
   conversation: ConversationState;
   maxSteps: number;

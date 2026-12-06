@@ -1,42 +1,7 @@
 import { StateCreator } from 'zustand';
-import type {
-  PlaygroundState,
-  PlaygroundMode,
-  PlaygroundConfig,
-} from './usePlaygroundStore';
+import type { PlaygroundConfig, PlaygroundMode, PlaygroundState, UISlice } from './playground-types';
 
-export interface UISlice {
-  mode: PlaygroundMode;
-  model: string;
-  config: PlaygroundConfig;
-  costFilter: 'all' | 'free';
-  isTemporary: boolean;
-  showSidebar: boolean;
-  pendingPrompt: string;
-  /** Top-level playground view — controls which full-page tab is shown. */
-  activeTab: string;
-  /** System prompt for chat mode (persisted). */
-  systemPrompt: string;
-  /**
-   * Selected agent instance for `agent` mode (`/v1/agents/:instanceId/chat`).
-   * Seeded from the `?instance=` search param when arriving via
-   * `/playground/agent?instance=<id>` (AgentsPage's "Chat" button).
-   */
-  agentInstanceId: string | null;
-  toggleTemporary: () => void;
-  setMode: (mode: PlaygroundMode) => void;
-  setModel: (model: string) => void;
-  setCostFilter: (filter: 'all' | 'free') => void;
-  setConfig: (config: Partial<PlaygroundConfig>) => void;
-  setTools: (tools: any[]) => void;
-  setGodmodeConfig: (godmode: Partial<PlaygroundConfig['godmode']>) => void;
-  setShowSidebar: (show: boolean) => void;
-  setPromptSeed: (prompt: string) => void;
-  consumePromptSeed: () => string | null;
-  setActiveTab: (tab: string) => void;
-  setSystemPrompt: (prompt: string) => void;
-  setAgentInstanceId: (id: string | null) => void;
-}
+export type { UISlice };
 
 export const createUISlice: StateCreator<PlaygroundState, [], [], UISlice> = (set, get) => ({
   mode: 'chat',

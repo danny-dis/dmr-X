@@ -9,11 +9,10 @@
  * and skip if the target is already healthy, so an external always-on
  * supervisor and gateway-managed spawn can coexist.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, execSync, execFileSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync, execFileSync } from 'node:child_process';
 
 import { logger, resolveGatewayUrl } from '@dmr-x/utils';
 import { killTree } from '@dmr-x/server-manager';

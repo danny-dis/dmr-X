@@ -1,0 +1,30 @@
+id: dmr-x-architecture
+name: DMR-X layered architecture
+description: Layering rules for the DMR-X monorepo - packages are leaves, services never import apps, gateway lib stays below routes.
+rules:
+  - id: packages-are-leaves
+    description: Shared packages (packages/*) must not import from services or apps; they are the bottom layer every other tier may use.
+    target: "packages/**"
+    forbids:
+      - import: "services/**"
+      - import: "apps/**"
+    fix: >-
+      Move the shared code down into the package itself, or invert the
+      dependency behind an interface the caller provides.
+
+  - id: services-do-not-import-apps
+    description: Services must not import from apps; apps compose services, never the reverse.
+    target: "services/**"
+    forbids:
+      - import: "apps/**"
+    fix: >-
+      Move the shared type or helper into a package both tiers can depend on.
+
+  - id: gateway-lib-stays-below-routes
+    description: Gateway lib modules must not import from gateway routes; routes sit on top of lib.
+    target: "apps/gateway/src/lib/**"
+    forbids:
+      - import: "apps/gateway/src/routes/**"
+    fix: >-
+      Move the shared handler registry or type into lib (e.g. tool-registry)
+      and let routes import it from there.

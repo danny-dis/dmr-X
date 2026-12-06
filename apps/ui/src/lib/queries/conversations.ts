@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { keys } from '../queryClient';
 
-import type { Conversation } from '@/store/usePlaygroundStore';
+import type { Conversation } from './conversation-types';
 
 // ---------------------------------------------------------------------------
 // Playground conversations

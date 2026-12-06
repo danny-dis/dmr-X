@@ -1,49 +1,10 @@
 import { StateCreator } from 'zustand';
-import type {
-  PlaygroundState,
-  Message,
-} from './usePlaygroundStore';
+import type { Message, MessagesSlice, PlaygroundState } from './playground-types';
 import { Admin } from '@/lib/admin';
 import { api, apiPost, apiDelete } from '@/lib/api';
 import { streamSSE, SSE_DONE } from '@/lib/sse';
 
-export interface MessagesSlice {
-  messages: Message[];
-  sendMessage: (content: string) => Promise<void>;
-  regenerateMessage: (messageId: string) => Promise<void>;
-  clearMessages: () => void;
-  updateMessageContent: (messageId: string, content: string) => void;
-  deleteMessage: (messageId: string) => void;
-  setMessageRole: (messageId: string, role: 'user' | 'assistant' | 'system') => void;
-  insertMessageAfter: (messageId: string, role: 'user' | 'assistant') => string;
-  _createAssistantPlaceholder: (conversationId: string) => Message;
-  _buildRequest: (opts: {
-    content: string;
-    history: Message[];
-    mode: PlaygroundState['mode'];
-    model: string;
-    config: PlaygroundState['config'];
-    agentInstanceId?: string | null;
-  }) => { endpoint: string; body: any };
-  _streamToEndpoint: (opts: {
-    endpoint: string;
-    body: any;
-    mode: PlaygroundState['mode'];
-    model: string;
-    config: PlaygroundState['config'];
-    conversationId: string;
-    assistantMessageId: string;
-  }) => Promise<void>;
-  addMessagesBatch: (conversationId: string, messages: Message[]) => Promise<void>;
-  /**
-   * Append an already-formed message to the transcript without triggering a
-   * completion. Used by flows that produce their own content (image/video
-   * generation) and just need it rendered in the conversation.
-   */
-  appendMessage: (
-    message: Pick<Message, 'role' | 'content'> & Partial<Omit<Message, 'role' | 'content'>>,
-  ) => Promise<void>;
-}
+export type { MessagesSlice };
 
 export const createMessagesSlice: StateCreator<PlaygroundState, [], [], MessagesSlice> = (set, get) => ({
   messages: [],

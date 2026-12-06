@@ -4,13 +4,9 @@
  * Exposes DMR-X routing capabilities as MCP tools.
  * Transport-agnostic: works with stdio, SSE, and Streamable HTTP transports.
  */
-import { AdapterRegistry, OpenAIAdapter, AnthropicAdapter, OllamaAdapter, PollinationsImageAdapter } from '@dmr-x/adapters';
+import { AdapterRegistry, OpenAIAdapter, AnthropicAdapter, OllamaAdapter, PollinationsImageAdapter, ReplicateAdapter, StabilityAdapter, ElevenLabsAdapter, DeepgramAdapter, CohereAdapter, JinaAdapter, ComfyUIAdapter, FalAdapter, VeoAdapter, RunwayAdapter } from '@dmr-x/adapters';
 import { initializeAdapters } from './adapter-init.js';
 import { namedAgentBindings, callNamedAgent } from './named-agent.js';
-import { ReplicateAdapter, StabilityAdapter } from '@dmr-x/adapters';
-import { ElevenLabsAdapter, DeepgramAdapter } from '@dmr-x/adapters';
-import { CohereAdapter, JinaAdapter, ComfyUIAdapter } from '@dmr-x/adapters';
-import { FalAdapter, VeoAdapter, RunwayAdapter } from '@dmr-x/adapters';
 import type {
   UnifiedResponse,
   CandidateSet,

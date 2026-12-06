@@ -28,6 +28,7 @@ import {
   type Task,
   type TaskMessage,
 } from './task-manager.js';
+import type { JsonRpcRequest, JsonRpcResponse } from './jsonrpc-types.js';
 
 // A2A JSON-RPC error codes (spec §8) + standard JSON-RPC codes.
 export const A2A_ERR = {
@@ -75,21 +76,9 @@ export function setAgentCardProvider(provider: AgentCardProvider | null): void {
   agentCardProvider = provider;
 }
 
-export interface JsonRpcRequest {
-  jsonrpc: '2.0';
-  id?: string | number | null;
-  method?: string;
-  params?: any;
-}
+export type { JsonRpcRequest, JsonRpcResponse };
 
 export interface A2ARequestContext { principal?: string; version?: string; }
-
-export interface JsonRpcResponse {
-  jsonrpc: '2.0';
-  id: string | number | null;
-  result?: unknown;
-  error?: { code: number; message: string; data?: unknown };
-}
 
 export function rpcResult(id: string | number | null, result: unknown): JsonRpcResponse {
   return { jsonrpc: '2.0', id, result };

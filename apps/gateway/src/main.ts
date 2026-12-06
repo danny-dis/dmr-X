@@ -2,7 +2,7 @@
 // The gateway has no dotenv loader, so env vars from .env (GODMODE_*,
 // DMRX_GODMODE_*, provider keys, etc.) never reached the process. This
 // inline parser brings them in so the godmode companion boots on startup.
-import { readFileSync } from 'node:fs';
+import fs, { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 try {
   const envPath = resolve(process.cwd(), '.env');
@@ -39,7 +39,6 @@ import { retentionService } from '@dmr-x/telemetry';
 import { createServer } from './server.js';
 import { connectPersistedMcpServers } from './routes/mcp-admin.routes.js';
 
-import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import type { Server as HttpServer } from 'node:http';

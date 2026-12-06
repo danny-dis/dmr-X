@@ -14,7 +14,7 @@ import {
   type ReceptionistToolContext,
 } from '@dmr-x/agent-runtime';
 
-import { registerToolHandler } from '../routes/tools.routes.js';
+import { registerToolHandler } from './tool-registry.js';
 
 /**
  * Register every Receptionist tool (job_decompose, find_agents, assign_task,

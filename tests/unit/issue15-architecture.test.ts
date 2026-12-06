@@ -4,23 +4,24 @@ import {
   DEFAULT_REQUIREMENT_VECTOR,
   isValidRequirementVector,
   describeRequirementVector,
-} from '@dmr-x/core';
-import {
   ModelCapabilityProfile,
   supportsDimension,
   satisfiesRequirement,
 } from '@dmr-x/core';
-import { decisionTrace, DecisionTraceEntry } from '@dmr-x/router';
 import {
+  decisionTrace,
+  DecisionTraceEntry,
   ReliabilityDistribution,
   ReliabilityRegistry,
+  detectPii,
+  applyPrivacyRules,
+  selectByEconomics,
+  EconomicsResult,
 } from '@dmr-x/router';
-import { detectPii, applyPrivacyRules } from '@dmr-x/router';
 import {
   InMemoryBudgetStore,
   reserveAndDispatch,
 } from '@dmr-x/billing';
-import { selectByEconomics, EconomicsResult } from '@dmr-x/router';
 import {
   AgentLifecycleManager,
   canTransition,

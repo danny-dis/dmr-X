@@ -29,14 +29,10 @@ import { EventStream } from './event-stream.js';
 import { executeNextTurnParamsFunctions, applyNextTurnParamsToRequest } from './next-turn-params.js';
 import type { NextTurnRequest } from './next-turn-params.js';
 import { ReusableReadableStream } from './reusable-stream.js';
-import { isStopConditionMet, stepCountIs } from './stop-conditions.js';
-import type { Tool } from './stop-conditions.js';
-import type { ParsedToolCall } from './stream-transformers.js';
-import type { TurnContext } from './tool-context.js';
+import { isStopConditionMet, stepCountIs, type Tool, type StopCondition } from './stop-conditions.js';
 import { hasExecuteFunction } from './tool-types.js';
 import { ToolEventBroadcaster } from './tool-event-broadcaster.js';
-import { ToolContextStore, resolveContext } from './tool-context.js';
-import type { ContextInput } from './tool-context.js';
+import { ToolContextStore, resolveContext, type TurnContext, type ContextInput } from './tool-context.js';
 import {
   buildItemsStream,
   buildResponsesMessageStream,
@@ -50,13 +46,11 @@ import {
   extractToolDeltas,
   itemsStreamHandlers,
   streamTerminationEvents,
-} from './stream-transformers.js';
-import type {
-  ItemInProgress,
-  StreamableOutputItem,
+  type ParsedToolCall,
+  type ItemInProgress,
+  type StreamableOutputItem,
 } from './stream-transformers.js';
 import { executeTool } from './tool-executor.js';
-import type { StopCondition } from './stop-conditions.js';
 import {
   isFunctionCallItem,
   isResponseCompletedEvent,

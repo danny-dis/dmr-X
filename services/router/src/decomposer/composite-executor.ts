@@ -1,11 +1,13 @@
-import type { UnifiedRequest, UnifiedResponse, FreeTierStrategy } from '@dmr-x/core';
-import type { CandidateSet, ProviderModel } from '@dmr-x/core';
+import type { UnifiedRequest, UnifiedResponse, FreeTierStrategy, CandidateSet, ProviderModel } from '@dmr-x/core';
 import { logger } from '@dmr-x/utils';
 
 import type { SpecialistRouter } from './specialist-router.js';
 import type { DecomposedTask, SubTask, ExecutionGroup } from './task-decomposer.js';
 import type { WorkerPoolFanout } from './worker-pool-fanout.js';
 import type { AdapterExecutor } from '../fallback/fallback-executor.js';
+import type { SubTaskResult } from './decomposer-types.js';
+
+export type { SubTaskResult };
 
 export interface CompositeResult {
   taskId: string;
@@ -13,16 +15,6 @@ export interface CompositeResult {
   aggregatedResponse: UnifiedResponse;
   executionTimeMs: number;
   modelAssignments: Map<string, string>;
-}
-
-export interface SubTaskResult {
-  subTaskId: string;
-  response: UnifiedResponse;
-  modelId: string;
-  providerId: string;
-  executionTimeMs: number;
-  success: boolean;
-  error?: string;
 }
 
 export class CompositeExecutor {

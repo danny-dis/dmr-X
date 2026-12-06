@@ -17,7 +17,7 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { Task, PushNotificationConfig } from './task-manager.js';
+import type { Task, PushNotificationConfig } from './task-types.js';
 import { deliverWebhook } from './egress.js';
 import { encrypt, decrypt } from '@dmr-x/utils';
 

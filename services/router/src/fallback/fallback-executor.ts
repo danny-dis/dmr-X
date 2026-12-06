@@ -11,6 +11,9 @@ import {
 } from '../inference-accounting.js';
 import { getMetaModel } from '../meta-models.js';
 import { credentialCooldownScope } from './credential-cooldown-policy.js';
+import type { AdapterExecutor } from '../adapter-executor-types.js';
+
+export type { AdapterExecutor };
 
 // Model error tracking: temporarily skip models that returned 404/410
 // TTL: a 404 "model not found" means the model was removed upstream and will
@@ -73,21 +76,6 @@ export function resetProviderErrorCache(providerId: string): void {
   for (const key of modelErrorCache.keys()) {
     if (key.startsWith(prefix)) modelErrorCache.delete(key);
   }
-}
-
-export interface AdapterExecutor {
-  /**
-   * Optional synchronous, side-effect-free per-attempt normalization BEFORE
-   * accounting admission. Preserve caller ownership, metadata and signal;
-   * execute must never increase the prepared output bound. Legacy executors
-   * without this seam retain their existing request identity and behavior.
-   */
-  prepare?(providerId: string, modelId: string, request: UnifiedRequest): UnifiedRequest;
-  execute(
-    providerId: string,
-    modelId: string,
-    request: UnifiedRequest
-  ): Promise<UnifiedResponse>;
 }
 
 export interface FallbackStepConfig {

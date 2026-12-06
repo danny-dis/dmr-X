@@ -6,8 +6,6 @@ import {
   AgentInstanceRuntimeUpdateSchema,
   AgentRuntimeModeSchema,
   AgentLifecycleStateSchema,
-} from '@dmr-x/agent-registry';
-import {
   canTransitionInstanceLifecycle,
   DEFAULT_EPHEMERAL_LIFECYCLE_POLICY,
   DEFAULT_PERSISTENT_LIFECYCLE_POLICY,

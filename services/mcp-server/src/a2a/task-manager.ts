@@ -22,6 +22,15 @@ import {
 import { legacyUnownedVisibility, ownerIdMatches, type OwnerId } from './owner.js';
 
 import { createLogger } from '@dmr-x/utils';
+import type {
+  PushNotificationConfig,
+  Task,
+  TaskArtifact,
+  TaskMessage,
+  TaskPart,
+  TaskState,
+  TaskStatus,
+} from './task-types.js';
 
 const logger = createLogger('mcp-server:a2a:task-manager');
 
@@ -29,16 +38,18 @@ const logger = createLogger('mcp-server:a2a:task-manager');
 // A2A object shapes (current spec)
 // ---------------------------------------------------------------------------
 
-export type TaskState =
-  | 'submitted'
-  | 'working'
-  | 'input-required'
-  | 'completed'
-  | 'canceled'
-  | 'failed'
-  | 'rejected'
-  | 'auth-required'
-  | 'unknown';
+// The A2A object shapes live in task-types.ts (shared with persistence.ts so
+// the store and its sqlite mirror do not import each other for types);
+// re-exported here so existing task-manager importers keep working.
+export type {
+  PushNotificationConfig,
+  Task,
+  TaskArtifact,
+  TaskMessage,
+  TaskPart,
+  TaskState,
+  TaskStatus,
+};
 
 const TERMINAL: ReadonlySet<TaskState> = new Set<TaskState>([
   'completed',
@@ -49,54 +60,6 @@ const TERMINAL: ReadonlySet<TaskState> = new Set<TaskState>([
 
 export function isTerminal(state: TaskState): boolean {
   return TERMINAL.has(state);
-}
-
-export interface TaskPart {
-  kind: 'text' | 'file' | 'data';
-  text?: string;
-  data?: unknown;
-  file?: { name?: string; mimeType?: string; uri?: string; bytes?: string };
-  metadata?: Record<string, unknown>;
-}
-
-export interface TaskMessage {
-  role: 'user' | 'agent';
-  parts: TaskPart[];
-  messageId: string;
-  kind: 'message';
-  taskId?: string;
-  contextId?: string;
-  metadata?: Record<string, unknown>;
-}
-
-export interface TaskStatus {
-  state: TaskState;
-  message?: TaskMessage;
-  timestamp: string;
-}
-
-export interface TaskArtifact {
-  artifactId: string;
-  name?: string;
-  description?: string;
-  parts: TaskPart[];
-  metadata?: Record<string, unknown>;
-}
-
-export interface PushNotificationConfig {
-  url: string;
-  token?: string;
-  authentication?: { schemes: string[]; credentials?: string };
-}
-
-export interface Task {
-  id: string;
-  contextId: string;
-  status: TaskStatus;
-  history: TaskMessage[];
-  artifacts: TaskArtifact[];
-  kind: 'task';
-  metadata?: Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------------------

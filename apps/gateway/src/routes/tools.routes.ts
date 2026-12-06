@@ -3,8 +3,7 @@ import type { Router } from '@dmr-x/router';
 import { memoryService } from '@dmr-x/memory';
 import { sandboxService } from '@dmr-x/sandbox';
 import { skillService } from '@dmr-x/agent-registry';
-import { recordDataAccess, sanitizeArgsSummary, agentRuntimeService, skillLoader, jobStore } from '@dmr-x/agent-runtime';
-import { resolveSubagent, runSubagent } from '@dmr-x/agent-runtime';
+import { recordDataAccess, sanitizeArgsSummary, agentRuntimeService, skillLoader, jobStore, resolveSubagent, runSubagent } from '@dmr-x/agent-runtime';
 import {
   generateRequestId,
   executeTool,
@@ -13,6 +12,17 @@ import {
   type ParsedToolCall,
   logger,
 } from '@dmr-x/utils';
+import {
+  registerToolHandler,
+  getRegisteredToolDefinitions,
+  registerToolDefinition,
+  getRegisteredToolHandlerEntries,
+  getRegisteredToolHandlerCount,
+  getToolHandler,
+  setToolCatalogInvalidator,
+  type ToolHandler,
+  type RegisteredToolDefinition,
+} from '../lib/tool-registry.js';
 import { writeSSE } from '../lib/sse.js';
 import { canRunHostProcess } from '../lib/host-execution-policy.js';
 import { LOCAL_MODE } from '../middleware/auth.middleware.js';
@@ -21,6 +31,11 @@ import { z } from 'zod';
 
 import { ChatMessageSchema, ToolSchema, ToolCallSchema } from './shared-schemas.js';
 import { parseQualityTarget } from '../utils/quality-target.js';
+
+// Tool registry lives in lib/tool-registry.ts; re-exported here so existing
+// tools.routes importers (server.ts, tests, sibling routes) keep working.
+export { registerToolHandler, getRegisteredToolDefinitions, registerToolDefinition };
+export type { ToolHandler, RegisteredToolDefinition };
 
 // ---------------------------------------------------------------------------
 // Tool catalog cache (SDK + MCP combined)
@@ -42,6 +57,11 @@ const MCP_URL = `http://${MCP_HOST}:${MCP_PORT}/tools`;
 export function invalidateToolCatalog(): void {
   _toolCatalogCache = null;
 }
+
+// The registry (lib/tool-registry.ts) invokes this after every handler
+// registration, exactly as it called invalidateToolCatalog() directly when
+// the registry lived in this module.
+setToolCatalogInvalidator(invalidateToolCatalog);
 
 /** Fetch live tool catalog from MCP server, with cache */
 async function fetchToolCatalog(): Promise<ToolCatalogCache> {
@@ -96,99 +116,12 @@ async function fetchToolCatalog(): Promise<ToolCatalogCache> {
   return _toolCatalogCache;
 }
 
-export type ToolHandler = (
-  args: Record<string, unknown>,
-  context: {
-    requestId: string;
-    tenant?: { id: string; name: string };
-    /**
-     * Conversation/session id. When present, the coding-tool sandbox is keyed
-     * on this instead of `requestId` so every turn of a (possibly resumed)
-     * conversation shares one workspace. Absent for one-off tool calls that
-     * have no conversation (e.g. direct /tools/execute), which fall back to
-     * `requestId`.
-     */
-    conversationId?: string;
-  },
-) => Promise<unknown> | unknown;
-
-const toolHandlers = new Map<string, ToolHandler>();
-
-/**
- * LLM-facing tool definitions (OpenAI `function` schema). Registered alongside
- * each handler so that callers — such as the subagent chat loop — can present
- * the model with real tool schemas instead of sending `tools: undefined`.
- */
-export interface RegisteredToolDefinition {
-  type: 'function';
-  function: {
-    name: string;
-    description: string;
-    parameters: Record<string, unknown>;
-  };
-}
-
-const toolDefinitions = new Map<string, RegisteredToolDefinition>();
-
-/**
- * Register a tool handler together with its LLM-facing schema. The schema is
- * used to build the `tools` array the model receives; the handler performs the
- * actual execution when the model emits a tool call.
- */
-export function registerToolHandler(
-  name: string,
-  handler: ToolHandler,
-  definition?: Partial<RegisteredToolDefinition['function']>,
-): void {
-  toolHandlers.set(name, handler);
-  toolDefinitions.set(name, {
-    type: 'function',
-    function: {
-      name,
-      description: definition?.description ?? `Tool: ${name}`,
-      parameters: definition?.parameters ?? { type: 'object', properties: {} },
-    },
-  });
-  invalidateToolCatalog();
-}
-
-/**
- * Return LLM-facing tool definitions for the given tool names. Unknown names
- * are skipped (never fatal). Pass no names to get every registered tool.
- */
-export function getRegisteredToolDefinitions(names?: string[]): RegisteredToolDefinition[] {
-  const wanted = names ?? [...toolDefinitions.keys()];
-  return wanted
-    .map((n) => toolDefinitions.get(n))
-    .filter((d): d is RegisteredToolDefinition => Boolean(d));
-}
-
 export { normalizeAllowedTools };
-
-/**
- * Register only an LLM-facing schema for a tool whose handler was registered
- * (via `registerToolHandler`) elsewhere. Safe to call multiple times; the last
- * definition wins. Used by the coding-tool block, which registers handlers and
- * schemas in separate passes.
- */
-export function registerToolDefinition(
-  name: string,
-  def: Partial<RegisteredToolDefinition['function']>,
-): void {
-  toolDefinitions.set(name, {
-    type: 'function',
-    function: {
-      name,
-      description: def.description ?? `Tool: ${name}`,
-      parameters: def.parameters ?? { type: 'object', properties: {} },
-    },
-  });
-}
 
 /** Convert registered tool handlers to SDK Tool objects */
 function getRegisteredSDKTools(): SDKTool[] {
   const tools: SDKTool[] = [];
-  for (const [name, handler] of toolHandlers) {
+  for (const [name, handler] of getRegisteredToolHandlerEntries()) {
     tools.push({
       function: {
         name,
@@ -202,14 +135,14 @@ function getRegisteredSDKTools(): SDKTool[] {
 }
 
 // ponytail: lazily cache the SDK tools array; rebuild only when a handler is
-// added (toolHandlers.size changes). No invalidation needed while tools are
+// added (getRegisteredToolHandlerCount() changes). No invalidation needed while tools are
 // only ever added at boot — add a content hash if tools can be removed/replaced.
 let _sdkTools: SDKTool[] | null = null;
 let _sdkToolsLen = -1;
 function getRegisteredSDKToolsCached(): SDKTool[] {
-  if (_sdkTools && toolHandlers.size === _sdkToolsLen) return _sdkTools;
+  if (_sdkTools && getRegisteredToolHandlerCount() === _sdkToolsLen) return _sdkTools;
   _sdkTools = getRegisteredSDKTools();
-  _sdkToolsLen = toolHandlers.size;
+  _sdkToolsLen = getRegisteredToolHandlerCount();
   return _sdkTools;
 }
 
@@ -1979,7 +1912,7 @@ export async function toolsRoutes(server: FastifyInstance): Promise<void> {
     // Mode 1: Direct tool call execution
     if (body.tool_call) {
       const toolCall = body.tool_call;
-      const handler = toolHandlers.get(toolCall.function.name);
+      const handler = getToolHandler(toolCall.function.name);
 
       if (!handler) {
         reply.status(404);

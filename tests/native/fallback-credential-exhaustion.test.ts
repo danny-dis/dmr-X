@@ -1,8 +1,7 @@
-import * as fallback from '../../services/router/src/fallback/fallback-executor.js';
 import { beforeEach, expect, test } from 'bun:test';
 import { ProviderError, attachCredentialPoolFailure } from '../../packages/core/dist/index.js';
 import {
-  executeWithFallback, isModelOnErrorCooldown, resetModelErrorCache,
+  executeWithFallback, isModelOnErrorCooldown, resetModelErrorCache, resetProviderErrorCache,
 } from '../../services/router/src/fallback/fallback-executor.js';
 
 beforeEach(resetModelErrorCache);
@@ -50,7 +49,7 @@ for (const status of [401, 402, 429]) {
 
 
 test('provider-local recovery preserves unrelated provider failures', async () => {
-  const reset = (fallback as any).resetProviderErrorCache;
+  const reset = resetProviderErrorCache;
   expect(typeof reset).toBe('function');
   const executor = {
     async execute(providerId: string) {

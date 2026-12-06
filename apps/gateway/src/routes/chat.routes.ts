@@ -1,7 +1,7 @@
 import { ValidationError, ProviderError, ProviderUnavailableError, type UnifiedRequest } from '@dmr-x/core';
 import { getDb } from '@dmr-x/db';
 import type { RateLimitService, QuotaService } from '@dmr-x/quota';
-import { getMetaModel, assertValidOutput, validateOutputContract, type Router } from '@dmr-x/router';
+import { getMetaModel, assertValidOutput, validateOutputContract, hashConversation, breakStickySession, accountedLLMStream, isInferenceSettlementError, type Router } from '@dmr-x/router';
 import { generateRequestId, logger } from '@dmr-x/utils';
 import type { FastifyInstance, RouteHandlerMethod } from 'fastify';
 import { z } from 'zod';
@@ -17,7 +17,6 @@ import { resolveServedProviderId } from '../utils/served-provider.js';
 import { compressionService } from '../services/compression.js';
 import { parseCompressionHeader, compressionControlEnabled } from '../services/compression-control.js';
 import { semanticCacheService } from '@dmr-x/cache';
-import { hashConversation, breakStickySession, accountedLLMStream, isInferenceSettlementError } from '@dmr-x/router';
 
 /**
  * Race a promise against a bounded timer. The timer is ALWAYS cleared on

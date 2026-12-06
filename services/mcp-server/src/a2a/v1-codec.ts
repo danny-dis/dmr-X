@@ -1,6 +1,6 @@
 /** A2A 1.0 protobuf-JSON boundary. The owner-aware legacy core stays shared. */
 import { createHash } from 'node:crypto';
-import type { JsonRpcRequest, JsonRpcResponse } from './jsonrpc.js';
+import type { JsonRpcRequest, JsonRpcResponse } from './jsonrpc-types.js';
 
 export const V1_METHODS: Record<string, string> = {
   SendMessage: 'message/send',

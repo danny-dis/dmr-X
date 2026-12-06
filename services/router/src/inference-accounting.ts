@@ -32,7 +32,7 @@
 import type { StreamChunk, TokenUsage, UnifiedRequest, UnifiedResponse } from '@dmr-x/core';
 import { logger } from '@dmr-x/utils';
 
-import type { AdapterExecutor } from './fallback/fallback-executor.js';
+import type { AdapterExecutor } from './adapter-executor-types.js';
 
 // ---------------------------------------------------------------------------
 // Boundary contract (implemented by services/quota QuotaService)

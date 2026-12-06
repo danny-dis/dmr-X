@@ -45,7 +45,7 @@ export interface A2AHandlerConfig {
   enabled?: boolean;
 }
 
-type ToolList = Array<{ name: string; description: string; modality?: string }>;
+export type ToolList = Array<{ name: string; description: string; modality?: string }>;
 
 export async function handleA2ARoutes(
   req: IncomingMessage,

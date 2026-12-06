@@ -84,6 +84,12 @@ jobs:
         run: bun run test:native
       - name: Run UI tests
         run: bun vitest run --project ui --coverage.enabled=false
+      - name: Deslop architecture checks
+        # Import cycles + layering rules (deslop/rules/) and architectural
+        # lint with baselined existing debt (deslop-please.allow).
+        run: |
+          bunx deslop check .
+          bun run deslop:please
       - name: Test release preflight guards
         run: |
           python tests/release-preflight.test.py

@@ -6779,7 +6779,6 @@ COALESCE(
   function readMcpConfig(): any {
     try {
       const configPath = process.env.DMRX_MCP_CONFIG_PATH || 'dmrx-mcp.config.json';
-      const fs = require('fs');
       if (fs.existsSync(configPath)) {
         return JSON.parse(fs.readFileSync(configPath, 'utf-8'));
       }
@@ -6791,7 +6790,6 @@ COALESCE(
 
   // Helper: Write MCP config file
   function writeMcpConfig(config: Record<string, unknown>): void {
-    const fs = require('fs');
     const configPath = process.env.DMRX_MCP_CONFIG_PATH || 'dmrx-mcp.config.json';
     fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
   }

@@ -389,7 +389,7 @@ export function compareKeyQuota(
 // Error Message Parsing (Self-Correcting)
 // ---------------------------------------------------------------------------
 
-interface ParsedLimit {
+export interface ParsedLimit {
   limit: number;
   axis: 'rpm' | 'tpm' | 'rpd' | 'tpd';
 }

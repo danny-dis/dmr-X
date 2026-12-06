@@ -16,9 +16,9 @@ import {
   agentSessionStore,
   skillLoader,
   resolveSubagent,
+  AgentRuntimeService,
   type SkillAdvert,
 } from '@dmr-x/agent-runtime';
-import { AgentRuntimeService } from '@dmr-x/agent-runtime';
 
 // Mirror the repo convention (conversation-routes-tenant-isolation.test.ts):
 // import the db module dynamically and bind to its initDb/getDb/closeDb so

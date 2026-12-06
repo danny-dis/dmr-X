@@ -1,31 +1,17 @@
-import type { UnifiedRequest, RoutingPlan, UnifiedResponse, CandidateSet, FallbackStep } from '@dmr-x/core';
+import type { UnifiedRequest, RoutingPlan, UnifiedResponse, CandidateSet, FallbackStep, TaskProfile } from '@dmr-x/core';
 import { keyRotationService } from '@dmr-x/quota';
 import { logger } from '@dmr-x/utils';
 import { trace } from '@opentelemetry/api';
 
 import { getStickyProvider, breakStickySession } from './sticky/sticky-session.js';
 import { isInferenceSettlementError } from './inference-accounting.js';
-import { executeWithFallback, isModelOnErrorCooldown, type AdapterExecutor } from './fallback/fallback-executor.js';
+import { executeWithFallback, isModelOnErrorCooldown } from './fallback/fallback-executor.js';
 import { isStrictlyFreeCandidate, runPipeline, type PipelineOutput } from './pipeline/pipeline.js';
-import { classifyTask, type ClassifyOptions } from './classifier/task-classifier.js';
-import type { TaskProfile } from '@dmr-x/core';
+import { classifyTask } from './classifier/task-classifier.js';
 import { planStayOrSwitch } from './planner/ev-planner.js';
-import type { ThompsonSampler } from './bandit/thompson-sampler.js';
-import type { RouterConfig, Router } from './router.service.js';
+import type { StickySessionHandlerParams } from './sticky-session-types.js';
 
-export interface StickySessionHandlerParams {
-  request: UnifiedRequest;
-  options: ClassifyOptions & { requestId?: string };
-  candidates: CandidateSet;
-  adapterExecutor: AdapterExecutor | null;
-  config: RouterConfig;
-  thompsonSampler: ThompsonSampler;
-  router: Router;
-  conversationHash: string | undefined;
-  modelTarget: { providerName?: string; modelId: string };
-  /** Pre-computed estimated tokens for the request (avoids re-computing in the handler) */
-  estimatedTokens?: number;
-}
+export type { StickySessionHandlerParams };
 
 /**
  * Result returned by the sticky session handler.

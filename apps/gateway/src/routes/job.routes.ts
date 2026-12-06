@@ -10,14 +10,15 @@ import {
   deliverJob,
   escalateToHuman,
   readBoard,
+  subscribeToJobEvents,
   type JobStatus,
   type ListJobsOptions,
+  type JobEvent,
 } from '@dmr-x/agent-runtime';
 import { agentRegistryService, isSystemAgentName } from '@dmr-x/agent-registry';
 
 import { planJob } from '../lib/job-runner.js';
 import { jobQueue } from '../lib/job-queue.js';
-import { subscribeToJobEvents, type JobEvent } from '@dmr-x/agent-runtime';
 import { writeSSE } from '../lib/sse.js';
 import { registerAgentTeamRoutes } from './agent-team.routes.js';
 
