@@ -73,8 +73,8 @@ export class GenericOpenAIAdapter extends BaseAdapter {
     this.enableRateLimitTracking();
 
     // Allow configurable health check timeout (for cold-start providers)
-    if (this.config.healthCheckTimeoutMs != null) {
-      this.healthCheckTimeoutMs = Number(this.config.healthCheckTimeoutMs);
+    if (this.configHealthCheckTimeoutMs() != null) {
+      this.healthCheckTimeoutMs = Number(this.configHealthCheckTimeoutMs());
     }
 
     // Some free providers (e.g., Pollinations) don't need an API key
@@ -103,7 +103,7 @@ export class GenericOpenAIAdapter extends BaseAdapter {
    * request's credential across asynchronous hooks and concurrent dispatches.
    */
   protected getTrackingKeyId(): string {
-    return this.credentialContext.getStore()?.key ?? (this.apiKey || super.getTrackingKeyId());
+    return this.getActiveCredentialAttempt()?.key ?? (this.apiKey || super.getTrackingKeyId());
   }
 
   /**
@@ -140,7 +140,7 @@ export class GenericOpenAIAdapter extends BaseAdapter {
    * so a single generic adapter works for both shapes.
    */
   private getChatCompletionsUrl(): string {
-    const base = (this.config.baseUrl || '').replace(/\/+$/, '');
+    const base = (this.configBaseUrl() || '').replace(/\/+$/, '');
     // Already a full chat/completions path → use as-is.
     if (/\/chat\/completions$/.test(base)) return base;
     // Base already ends at the OpenAI mount: `/v1`, `/v1beta`, or the
@@ -171,7 +171,7 @@ export class GenericOpenAIAdapter extends BaseAdapter {
     // Other-provider/client-imported calls have no signature; use Google's
     // documented compatibility marker only for an unsigned first call.
     const isGoogle = this.providerId === 'google'
-      || /^https:\/\/generativelanguage\.googleapis\.com(?:\/|:443\/)/i.test(this.config.baseUrl ?? '');
+      || /^https:\/\/generativelanguage\.googleapis\.com(?:\/|:443\/)/i.test(this.configBaseUrl() ?? '');
     const messages = isGoogle ? request.messages?.map(message => {
       if (message.role !== 'assistant' || !message.tool_calls?.length) return message;
       const first = message.tool_calls[0];
@@ -233,7 +233,7 @@ export class GenericOpenAIAdapter extends BaseAdapter {
       headers['Authorization'] = `Bearer ${key}`;
     }
 
-    const res = await this.fetchWithTimeout(`${this.config.baseUrl}/models`, {
+    const res = await this.fetchWithTimeout(`${this.configBaseUrl()}/models`, {
       headers,
       timeoutMs: this.healthCheckTimeoutMs,
     });
@@ -260,7 +260,7 @@ export class GenericOpenAIAdapter extends BaseAdapter {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (key) headers['Authorization'] = `Bearer ${key}`;
 
-    const probeModel = (this.config as any)?.model || 'ping';
+    const probeModel = this.configModel() || 'ping';
     try {
       const res = await this.fetchWithTimeout(this.getChatCompletionsUrl(), {
         method: 'POST',
@@ -527,7 +527,7 @@ export class GenericOpenAIAdapter extends BaseAdapter {
 
     let response: Response;
     try {
-      response = await this.fetchWithTimeout(`${this.config.baseUrl}/embeddings`, {
+      response = await this.fetchWithTimeout(`${this.configBaseUrl()}/embeddings`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -634,7 +634,7 @@ export class GenericOpenAIAdapter extends BaseAdapter {
 
     let response: Response;
     try {
-      response = await this.fetchWithTimeout(`${this.config.baseUrl}/models`, {
+      response = await this.fetchWithTimeout(`${this.configBaseUrl()}/models`, {
         headers,
       });
     } catch (error) {

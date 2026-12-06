@@ -31,7 +31,7 @@ export class AnthropicAdapter extends BaseAdapter {
   private apiKey = '';
 
   private getBaseUrl(): string {
-    return (this.config.baseUrl || 'https://api.anthropic.com').replace(/\/+$/, '').replace(/\/v1$/, '');
+    return (this.configBaseUrl() || 'https://api.anthropic.com').replace(/\/+$/, '').replace(/\/v1$/, '');
   }
 
   async initialize(config: ProviderConfig): Promise<void> {

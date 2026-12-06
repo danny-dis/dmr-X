@@ -4,7 +4,7 @@ setlocal enabledelayedexpansion
 :: DMR-X Installer for Windows
 :: Downloads the latest release and sets up DMR-X
 
-set REPO=dmr-x/dmr-x
+set REPO=danny-dis/dmr-X
 set INSTALL_DIR=%USERPROFILE%\.dmr-x\bin
 set DATA_DIR=%USERPROFILE%\.dmr-x
 
@@ -53,6 +53,9 @@ if %errorlevel% equ 0 (
     echo  Download from: https://github.com/%REPO%/releases/latest
     exit /b 1
 )
+
+:: The zip holds dmrx-windows-%ARCH%.exe at its root; rename it to dmrx.exe
+if exist "%INSTALL_DIR%\dmrx-windows-%ARCH%.exe" move /Y "%INSTALL_DIR%\dmrx-windows-%ARCH%.exe" "%INSTALL_DIR%\dmrx.exe" >nul
 
 :: Verify installation
 if exist "%INSTALL_DIR%\dmrx.exe" (

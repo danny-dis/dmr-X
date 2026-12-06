@@ -28,3 +28,23 @@ rules:
     fix: >-
       Move the shared handler registry or type into lib (e.g. tool-registry)
       and let routes import it from there.
+
+  - id: no-dist-imports
+    description: Production source must not import build output under dist/; import the package entrypoint and let the resolver choose source or built output.
+    target: "apps/gateway/src/**"
+    forbids:
+      - import: "**/dist/**"
+    fix: >-
+      Import the workspace package by name (for example @dmr-x/core) instead of
+      a relative path into its dist/ output.
+
+  - id: no-cross-service-deep-imports
+    description: A service must not reach into another service's source tree; depend on its package entrypoint instead.
+    target: "services/**"
+    forbids:
+      - import: "services/**"
+    allows:
+      - import: "{{TARGET_DIR}}/**"
+    fix: >-
+      Import the other service through its package name, or move the shared
+      code into a package both services can depend on.

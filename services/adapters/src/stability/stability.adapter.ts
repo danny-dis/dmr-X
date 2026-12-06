@@ -21,7 +21,7 @@ export class StabilityAdapter extends BaseAdapter {
 
   protected async checkHealth(): Promise<void> {
     const response = await this.fetchWithTimeout(
-      `${this.config.baseUrl || 'https://api.stability.ai'}/v1/engines/list`,
+      `${this.configBaseUrl() || 'https://api.stability.ai'}/v1/engines/list`,
       {
         headers: { Authorization: `Bearer ${this.apiKey}` },
         timeoutMs: 5000,
@@ -42,7 +42,7 @@ export class StabilityAdapter extends BaseAdapter {
       throw new Error(`Stability only supports diffusion modality, got: ${request.modality}`);
     }
 
-    const baseUrl = this.config.baseUrl || 'https://api.stability.ai';
+    const baseUrl = this.configBaseUrl() || 'https://api.stability.ai';
     const start = Date.now();
     const engineId = this.mapModelToEngine(request.model || 'stable-diffusion-xl-1024-v1-0');
 

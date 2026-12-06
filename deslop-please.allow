@@ -1,7 +1,5 @@
 # Existing architectural debt suppressed by `deslop-please-ts --allow`.
 # Fixing an entry here never fails CI; new issues not listed here fail.
-field-leak @dmr-x/adapters/src/base.adapter:BaseAdapter.config
-field-leak @dmr-x/adapters/src/base.adapter:BaseAdapter.credentialContext
 shallow-module @dmr-x/gateway/src/converters
 shallow-module @dmr-x/godmode
 shallow-module @dmr-x/godmode/src

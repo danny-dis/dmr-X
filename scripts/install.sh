@@ -4,7 +4,7 @@ set -euo pipefail
 # DMR-X Installer for Linux/macOS
 # Downloads the latest release and sets up DMR-X
 
-REPO="dmr-x/dmr-x"
+REPO="danny-dis/dmr-X"
 INSTALL_DIR="${HOME}/.dmr-x/bin"
 DATA_DIR="${HOME}/.dmr-x"
 
@@ -53,19 +53,22 @@ echo "  Downloading latest release..."
 DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/dmrx-${PLATFORM}-${ARCH_NAME}.tar.gz"
 TEMP_FILE="$(mktemp)"
 
-if ! curl -sL "$DOWNLOAD_URL" -o "$TEMP_FILE"; then
+if ! curl -fsSL "$DOWNLOAD_URL" -o "$TEMP_FILE"; then
     echo "  [ERROR] Download failed. Check your internet connection."
     rm -f "$TEMP_FILE"
     exit 1
 fi
 
-# Extract
+# Extract. The release archive holds the binary, public/, and release.json
+# at its root, so extract as-is (no component stripping) and rename the
+# platform binary to dmrx.
 echo "  Extracting..."
-tar -xzf "$TEMP_FILE" -C "$INSTALL_DIR" --strip-components=1 >/dev/null 2>&1
+tar -xzf "$TEMP_FILE" -C "$INSTALL_DIR"
 rm -f "$TEMP_FILE"
+mv -f "$INSTALL_DIR/dmrx-${PLATFORM}-${ARCH_NAME}" "$INSTALL_DIR/dmrx"
 
 # Make executable
-chmod +x "$INSTALL_DIR/dmrx" 2>/dev/null || true
+chmod +x "$INSTALL_DIR/dmrx"
 
 # Verify installation
 if [ -f "$INSTALL_DIR/dmrx" ]; then

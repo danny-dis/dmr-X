@@ -32,7 +32,7 @@ export class RunwayAdapter extends BaseAdapter {
   };
 
   private getBaseUrl(): string {
-    return (this.config.baseUrl || 'https://api.dev.runwayml.com/v1').replace(/\/+$/, '');
+    return (this.configBaseUrl() || 'https://api.dev.runwayml.com/v1').replace(/\/+$/, '');
   }
 
   async initialize(config: ProviderConfig): Promise<void> {

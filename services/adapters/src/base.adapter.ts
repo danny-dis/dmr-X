@@ -80,6 +80,23 @@ export abstract class BaseAdapter implements ProviderAdapter {
 
   protected config: ProviderConfig = { baseUrl: '' };
   protected initialized = false;
+
+  /** Narrow read accessors. Subclasses read config through these instead of the field. */
+  protected configBaseUrl(): string | undefined {
+    return this.config.baseUrl;
+  }
+
+  protected configApiKey(): string | undefined {
+    return this.config.apiKey;
+  }
+
+  protected configHealthCheckTimeoutMs() {
+    return this.config.healthCheckTimeoutMs;
+  }
+
+  protected configModel(): unknown {
+    return (this.config as { model?: unknown }).model;
+  }
   protected readonly hooks: DefaultHttpHooks = new DefaultHttpHooks();
 
   /**
@@ -164,6 +181,11 @@ export abstract class BaseAdapter implements ProviderAdapter {
     budget: CredentialBudget;
     observation: { sent: boolean };
   }>>();
+
+  /** The credential attempt scoped to the current async context, if any. */
+  protected getActiveCredentialAttempt() {
+    return this.credentialContext.getStore();
+  }
 
   /**
    * The credential to use for the next outbound request.

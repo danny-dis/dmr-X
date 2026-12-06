@@ -47,7 +47,7 @@ export class GenericAnthropicAdapter extends BaseAdapter {
   }
 
   private getBaseUrl(): string {
-    return (this.config.baseUrl || '').replace(/\/+$/, '').replace(/\/v1$/, '');
+    return (this.configBaseUrl() || '').replace(/\/+$/, '').replace(/\/v1$/, '');
   }
 
   async initialize(config: ProviderConfig): Promise<void> {

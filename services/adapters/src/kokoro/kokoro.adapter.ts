@@ -23,7 +23,7 @@ export class KokoroAdapter extends BaseAdapter {
   readonly supportedModalities: Modality[] = ['audio_tts'];
 
   protected async checkHealth(): Promise<void> {
-    const baseUrl = this.config.baseUrl || 'http://localhost:8880';
+    const baseUrl = this.configBaseUrl() || 'http://localhost:8880';
     const response = await this.fetchWithTimeout(`${baseUrl}/health`, {
       timeoutMs: 5000,
     });
@@ -38,7 +38,7 @@ export class KokoroAdapter extends BaseAdapter {
   async execute(request: UnifiedRequest, options?: ExecuteOptions): Promise<UnifiedResponse> {
     this.assertInitialized();
 
-    const baseUrl = this.config.baseUrl || 'http://localhost:8880';
+    const baseUrl = this.configBaseUrl() || 'http://localhost:8880';
     const start = Date.now();
 
     try {

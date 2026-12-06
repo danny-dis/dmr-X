@@ -7,7 +7,7 @@ context, tool-call emission, and streaming. It intentionally uses deterministic,
 locally-scored tasks so a future run can be compared without an LLM judge.
 
 Usage:
-  python scripts/run_live_baseline.py
+  python scripts/probes/run_live_baseline.py
   DMRX_BASE_URL=http://127.0.0.1:47113 python scripts/run_live_baseline.py
 
 A timestamped JSON report is written to artifacts/baselines/ by default.

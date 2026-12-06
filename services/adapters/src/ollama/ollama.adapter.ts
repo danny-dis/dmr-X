@@ -72,7 +72,7 @@ export class OllamaAdapter extends BaseAdapter {
   }
 
   protected async checkHealth(): Promise<void> {
-    const baseUrl = this.config.baseUrl || 'http://localhost:11434';
+    const baseUrl = this.configBaseUrl() || 'http://localhost:11434';
     const response = await this.fetchWithTimeout(`${baseUrl}/api/tags`, {
       headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
       timeoutMs: 5000,
@@ -88,7 +88,7 @@ export class OllamaAdapter extends BaseAdapter {
   async execute(request: UnifiedRequest, options?: ExecuteOptions): Promise<UnifiedResponse> {
     this.assertInitialized();
 
-    const baseUrl = this.config.baseUrl || 'http://localhost:11434';
+    const baseUrl = this.configBaseUrl() || 'http://localhost:11434';
     const start = Date.now();
 
     try {
@@ -199,7 +199,7 @@ export class OllamaAdapter extends BaseAdapter {
   async *executeStream(request: UnifiedRequest, options?: ExecuteOptions): AsyncIterable<StreamChunk> {
     this.assertInitialized();
 
-    const baseUrl = this.config.baseUrl || 'http://localhost:11434';
+    const baseUrl = this.configBaseUrl() || 'http://localhost:11434';
     const response = await this.fetchWithTimeout(`${baseUrl}/api/chat`, {
       method: 'POST',
       headers: this.buildHeaders(),
@@ -260,7 +260,7 @@ export class OllamaAdapter extends BaseAdapter {
 
   async listModels(): Promise<ModelInfo[]> {
     this.assertInitialized();
-    const baseUrl = this.config.baseUrl || 'http://localhost:11434';
+    const baseUrl = this.configBaseUrl() || 'http://localhost:11434';
     const response = await this.fetchWithTimeout(`${baseUrl}/api/tags`, {
       headers: this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : undefined,
     });

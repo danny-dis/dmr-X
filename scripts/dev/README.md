@@ -13,7 +13,6 @@ local DMR-X database while debugging.
 |---|---|
 | `check-schema.ts` | Lists all tables and their columns in the local SQLite database |
 | `list-keys.ts` | Lists active API keys joined with their tenant names |
-| `list-providers.ts` | Lists all providers with their base URL and active state |
 | `list-providers-v2.ts` | Lists all providers with adapter type and health state |
 
 ## Usage
@@ -22,7 +21,6 @@ local DMR-X database while debugging.
 # From repo root
 bun scripts/dev/check-schema.ts
 bun scripts/dev/list-keys.ts
-bun scripts/dev/list-providers.ts
 bun scripts/dev/list-providers-v2.ts
 ```
 

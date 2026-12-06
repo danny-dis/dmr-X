@@ -1,6 +1,23 @@
 # Changelog
 
-> **Counts current as of v0.5.22:** 46 concrete adapters ship in `services/adapters` (more providers are reachable through the generic OpenAI and Anthropic adapters), the provider catalog lists 145 templates, and the schema ships 86 SQL migrations. Older entries referencing "18 adapters" or "45 SQL migrations" reflect earlier releases. The full provider catalog lives in `docs/reference/AI_PROVIDER_REFERENCE.md`.
+> **Counts current as of v0.5.23:** 46 concrete adapters ship in `services/adapters` (more providers are reachable through the generic OpenAI and Anthropic adapters), the provider catalog lists 145 templates, and the schema ships 86 SQL migrations. Older entries referencing "18 adapters" or "45 SQL migrations" reflect earlier releases. The full provider catalog lives in `docs/reference/AI_PROVIDER_REFERENCE.md`.
+
+## v0.5.23 — Prune and architecture gates (2026-12-06)
+
+### Fixed
+- Release smoke steps now pass the explicit CORS origin and production keys the gateway requires at boot, so the unpacked binary and both containers actually reach `/livez`.
+- Node container image includes the full builder install tree, so `@opentelemetry/api` resolves at boot (the gateway now also declares it as a direct dependency).
+- Install scripts download from the correct repository (`danny-dis/dmr-X`), fail on HTTP errors, and extract the release archive correctly. Both scripts previously pointed at a wrong repository slug and the shell installer stripped the binary out of the archive entirely.
+
+### Changed
+- Prune roughly ninety superseded one-off scripts from finished campaigns. Still-useful manual checks move to `scripts/probes/`; release, backup, load-test, and catalog tooling stays in place.
+- Delete three packages and one service with no importers anywhere in the repo: `agent-pc`, `secrets`, `plugin-loader`, and `plugin-loader-bootstrap` (the last two were a dead duplicate pair; the gateway is the plugin entrypoint now).
+- Move the Bun peer SSRF probe into the native test suite so CI runs it.
+- Documentation restructured into guides, architecture, and reference folders with dated material archived by kind. The README was rewritten from scratch against the current code.
+
+### Verification and releases
+- Third deslop pass: Ivory Deslop layering rules expanded (no dist imports, no cross-service deep imports) with zero violations; deslop-please-ts field leaks cleared by giving `BaseAdapter` narrow config accessors, shrinking the baseline allowlist from 33 entries to 31.
+- The release workflow now publishes the draft automatically after the verified-draft read-back passes, instead of leaving verified releases in draft.
 
 ## v0.5.22 — Consolidation & Green CI (2026-12-05)
 

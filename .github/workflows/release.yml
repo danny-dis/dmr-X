@@ -212,3 +212,14 @@ jobs:
         run: |
           python scripts/release-preflight.py
           python scripts/release-draft.py
+
+      # The draft step above re-verifies the tag, uploads every asset with
+      # digest checks, and reads the draft back by exact ID. Every earlier
+      # gate (preflight, binary smoke, container smokes, cosign, SBOM) has
+      # passed by the time this runs, so publish it instead of leaving a
+      # verified release sitting in draft.
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.version.outputs.version }}
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false

@@ -1,16 +1,15 @@
-// Run separately: bun test scripts/production-bun-peer.test.ts
 // Real Bun networking; only DNS validation is replaced by a loopback fixture.
 import { test, expect, mock } from 'bun:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
-const Fastify = createRequire(new URL('../apps/gateway/package.json', import.meta.url))('fastify');
+const Fastify = createRequire(new URL('../../apps/gateway/package.json', import.meta.url))('fastify');
 
 let fixtureUrl = '';
-mock.module('../apps/gateway/src/routes/admin-ssrf.js', () => ({
+mock.module('../../apps/gateway/src/routes/admin-ssrf.js', () => ({
   validateBaseUrlForSSRF: async () => ({ url: fixtureUrl, hostname: 'dmrx-fixture.invalid', ip: '127.0.0.1', family: 4 }),
 }));
-const { a2aProxyRoutes } = await import('../apps/gateway/src/routes/a2a-proxy.routes.js');
+const { a2aProxyRoutes } = await import('../../apps/gateway/src/routes/a2a-proxy.routes.js');
 
 test('Bun peer probe pins DNS, refuses redirects, and bounds response size', async () => {
   let mode = 'ok';

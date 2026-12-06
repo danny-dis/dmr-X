@@ -23,7 +23,7 @@ export class PiperAdapter extends BaseAdapter {
   readonly supportedModalities: Modality[] = ['audio_tts'];
 
   protected async checkHealth(): Promise<void> {
-    const baseUrl = this.config.baseUrl || 'http://localhost:5000';
+    const baseUrl = this.configBaseUrl() || 'http://localhost:5000';
     const response = await this.fetchWithTimeout(`${baseUrl}/health`, {
       timeoutMs: 5000,
     });
@@ -38,7 +38,7 @@ export class PiperAdapter extends BaseAdapter {
   async execute(request: UnifiedRequest, options?: ExecuteOptions): Promise<UnifiedResponse> {
     this.assertInitialized();
 
-    const baseUrl = this.config.baseUrl || 'http://localhost:5000';
+    const baseUrl = this.configBaseUrl() || 'http://localhost:5000';
     const start = Date.now();
 
     try {
@@ -94,7 +94,7 @@ export class PiperAdapter extends BaseAdapter {
 
   async listModels(): Promise<ModelInfo[]> {
     this.assertInitialized();
-    const baseUrl = this.config.baseUrl || 'http://localhost:5000';
+    const baseUrl = this.configBaseUrl() || 'http://localhost:5000';
     const response = await this.fetchWithTimeout(`${baseUrl}/api/voices`);
 
     if (!response.ok) {

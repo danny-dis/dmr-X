@@ -45,7 +45,7 @@ export class CohereAdapter extends BaseAdapter {
 
   setKeys(keys: string[]): void {
     super.setKeys(keys);
-    this.configuredKey = this.config.apiKey ?? '';
+    this.configuredKey = this.configApiKey() ?? '';
   }
 
   protected async checkHealth(): Promise<void> {
@@ -343,7 +343,7 @@ export class CohereAdapter extends BaseAdapter {
     options?: ExecuteOptions,
   ): Promise<Response> {
     const body = this.buildCohereChatBody(request, true);
-    const response = await this.fetchWithTimeout(`${this.config.baseUrl}/chat`, {
+    const response = await this.fetchWithTimeout(`${this.configBaseUrl()}/chat`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -450,7 +450,7 @@ export class CohereAdapter extends BaseAdapter {
     const start = Date.now();
     const body = this.buildCohereChatBody(request, false);
 
-    const response = await this.fetchWithTimeout(`${this.config.baseUrl}/chat`, {
+    const response = await this.fetchWithTimeout(`${this.configBaseUrl()}/chat`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

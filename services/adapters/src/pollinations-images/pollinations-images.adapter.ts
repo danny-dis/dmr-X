@@ -10,7 +10,7 @@ export class PollinationsImageAdapter extends BaseAdapter {
 
   protected async checkHealth(): Promise<void> {
     const response = await this.fetchWithTimeout(
-      `${this.config.baseUrl}/prompt/test?width=64&height=64&nologo=true`,
+      `${this.configBaseUrl()}/prompt/test?width=64&height=64&nologo=true`,
       { method: 'GET', timeoutMs: 10000 },
     );
     if (!response.ok && response.status >= 500) {
@@ -32,7 +32,7 @@ export class PollinationsImageAdapter extends BaseAdapter {
     const height = request.height || 1024;
     const encodedPrompt = encodeURIComponent(prompt);
 
-    const url = `${this.config.baseUrl}/prompt/${encodedPrompt}?width=${width}&height=${height}&nologo=true&model=${model}`;
+    const url = `${this.configBaseUrl()}/prompt/${encodedPrompt}?width=${width}&height=${height}&nologo=true&model=${model}`;
 
     let response: Response;
     try {

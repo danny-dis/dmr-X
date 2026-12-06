@@ -23,7 +23,7 @@ export class OpenAIAdapter extends BaseAdapter {
   private apiKey = '';
 
   private getBaseUrl(): string {
-    return (this.config.baseUrl || 'https://api.openai.com').replace(/\/+$/, '').replace(/\/v1$/, '');
+    return (this.configBaseUrl() || 'https://api.openai.com').replace(/\/+$/, '').replace(/\/v1$/, '');
   }
 
   async initialize(config: ProviderConfig): Promise<void> {

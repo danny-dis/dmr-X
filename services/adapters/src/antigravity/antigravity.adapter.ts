@@ -63,7 +63,7 @@ export class AntigravityAdapter extends BaseAdapter {
   private projectId = 'dmrx-gateway';
 
   private getBaseUrl(): string {
-    return (this.config.baseUrl || 'https://cloudcode-pa.googleapis.com').replace(/\/+$/, '');
+    return (this.configBaseUrl() || 'https://cloudcode-pa.googleapis.com').replace(/\/+$/, '');
   }
 
   async initialize(config: ProviderConfig): Promise<void> {
