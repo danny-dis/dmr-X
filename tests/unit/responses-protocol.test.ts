@@ -46,12 +46,17 @@ describe('Responses minimal stateless bridge', () => {
     let closeTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      expect(response.status).toBe(504);
-      // On a starved host the dispatch can abort before its handler starts.
-      // Once canonical work has started, socket closure is mandatory, not a sleep.
-      if (started) await Promise.race([canonicalClosed, new Promise((_, reject) => {
-        closeTimer = setTimeout(() => reject(new Error('Canonical work was not cancelled')), 1500);
-      })]);
+      // On a starved host the dispatch can abort before its handler starts,
+      // which surfaces as 502. Once canonical work has started, the deadline
+      // must produce 504 and socket closure is mandatory, not a sleep.
+      if (started) {
+        expect(response.status).toBe(504);
+        await Promise.race([canonicalClosed, new Promise((_, reject) => {
+          closeTimer = setTimeout(() => reject(new Error('Canonical work was not cancelled')), 1500);
+        })]);
+      } else {
+        expect([502, 504]).toContain(response.status);
+      }
     } finally { if (closeTimer !== undefined) clearTimeout(closeTimer); release(); }
   });
   it.each([{ previous_response_id: 'resp_old' }, { store: true }, { conversation: 'old' }, { background: true }, { reasoning: { effort: 'high' } }, { text: { format: { type: 'json_schema' } } }, { input: [{ type: 'item_reference', id: 'old' }] }, { input: [{ role: 'user', content: [{ type: 'input_audio' }] }] }, { tools: [{ type: 'web_search' }] }])('fails closed for unsupported %j', options => { expect(() => convertResponsesRequestToChat({ ...body, ...options })).toThrow(); });
