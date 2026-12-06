@@ -1,10 +1,12 @@
 """Exercise the actual draft orchestrator against stale remote-list observations."""
+import hashlib
 import importlib.util
 import json
 import os
 import pathlib
 import tempfile
 import unittest
+import urllib.parse
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('draft', pathlib.Path(__file__).resolve().parents[1] / 'scripts/release-draft.py')
@@ -50,6 +52,49 @@ class DraftOrchestrationTests(unittest.TestCase):
 
     def test_different_exact_id_blocks_all_writes(self):
         self.assert_stale_exact_target_refused(dict(self.release, id=124))
+
+    def test_just_created_draft_eventually_visible_allows_asset_writes(self):
+        # POST path: the create succeeds, but the list view lags and returns
+        # no release for the first two guard reads. The guard must retry the
+        # not-visible-yet case and still complete the upload and read-back.
+        state = {'validate': 0, 'assets': [{'id': 1, 'name': 'checksums.txt'}]}
+
+        def validate(repo_, tag_, sha_):
+            state['validate'] += 1
+            # Call 1: existing-release check. Calls 2-3: lagging guard reads.
+            if state['validate'] <= 3:
+                return None
+            return self.release
+
+        def current_release():
+            return {'id': 123, 'tag_name': 'v0.5.21', 'draft': True,
+                    'assets': list(state['assets']), 'html_url': 'https://github.com/test'}
+
+        def request(method, url, token, payload=None, binary=False):
+            if method == 'GET':
+                return current_release()
+            if method == 'DELETE':
+                state['assets'] = [a for a in state['assets'] if f"/assets/{a['id']}" not in url]
+                return {}
+            if method == 'POST' and '/assets?' in url:
+                name = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)['name'][0]
+                state['assets'].append({'id': 100 + len(state['assets']), 'name': name})
+                return {'size': len(payload or b''),
+                        'digest': 'sha256:' + hashlib.sha256(payload or b'').hexdigest()}
+            if method == 'POST':
+                return current_release()
+            if method == 'PATCH':
+                return current_release()
+            self.fail(f'Unexpected request {method} {url}')
+
+        with patch.object(draft, 'validate_remote_state', side_effect=validate), \
+             patch.object(draft, 'request', side_effect=request), \
+             patch('time.sleep', lambda *_args: None):
+            draft.main()
+        self.assertEqual({a['name'] for a in state['assets']},
+                         {'dmrx-linux-x64.tar.gz', 'dmrx-linux-arm64.tar.gz', 'dmrx-darwin-x64.tar.gz',
+                          'dmrx-darwin-arm64.tar.gz', 'dmrx-windows-x64.zip', 'checksums.txt',
+                          'release.json', 'container-digests.json', 'sbom.cdx.json'})
 
     def test_publication_before_asset_guard_blocks_asset_mutations(self):
         calls = []

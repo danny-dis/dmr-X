@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import pathlib
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -63,6 +64,14 @@ def main():
 
     def guard():
         current = validate_remote_state(repo, tag, sha)
+        # A just-created draft can lag in the list-releases view behind the
+        # create response. Retry only that not-visible-yet case; a visible
+        # release with a different id or draft state still fails closed.
+        for attempt in range(6):
+            if current is not None:
+                break
+            time.sleep(min(2 ** attempt, 10))
+            current = validate_remote_state(repo, tag, sha)
         if current is None or current['id'] != release_id or current.get('draft') is not True:
             raise ValueError('Release changed or was published; refusing asset writes')
         return assert_identity(request('GET', base + '/releases/' + str(release_id), token), release_id)
