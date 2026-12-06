@@ -497,6 +497,12 @@ export async function executeWithFallback(
     request.metadata?.freeTierStrategy === 'free_only' ||
     getMetaModel(request.model ?? '')?.costFilter === 'free';
 
+  // A withinDeadline rejection is already a FallbackDeadlineExceededError.
+  // Its timer can fire a millisecond before the deadline timestamp, so
+  // catch blocks must not rely on the clock alone to recognize it.
+  const deadlineExceeded = (error: unknown): boolean =>
+    error instanceof FallbackDeadlineExceededError || (globalDeadline !== 0 && Date.now() >= globalDeadline);
+
   async function withinDeadline<T>(
     operation: () => Promise<T>,
     awaitCleanup = false,
@@ -691,7 +697,7 @@ export async function executeWithFallback(
         }
       });
     } catch (usageErr) {
-      if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
+      if (deadlineExceeded(usageErr)) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
       logger.warn({ err: usageErr, provider: plan.primary.providerId, requestId: options?.requestId }, 'Failed to record usage for primary provider');
     }
     return response;
@@ -759,14 +765,14 @@ export async function executeWithFallback(
           }
           });
         } catch (usageErr) {
-          if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
+          if (deadlineExceeded(usageErr)) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
           logger.warn({ err: usageErr, provider: plan.primary.providerId }, 'Failed to record usage for key retry');
         }
         return response;
       } catch (keyRetryError) {
         if (isTerminalRoutingError(keyRetryError)) throw keyRetryError;
         if (trackSettlement(keyRetryError)) throw keyRetryError;
-        if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
+        if (deadlineExceeded(keyRetryError)) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
         logger.warn({ err: keyRetryError, provider: plan.primary.providerId }, 'Key retry also failed, falling through to cross-provider fallback');
         recordTriedError(plan.primary.providerId, plan.primary.modelId, keyRetryError);
         // The rotated key hit a limit too â€” learn from it like any other 429.
@@ -951,7 +957,7 @@ export async function executeWithFallback(
           }
         });
       } catch (usageErr) {
-        if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
+        if (deadlineExceeded(usageErr)) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
         logger.warn({ err: usageErr, provider: winner.step.provider.providerId }, 'Failed to record usage for parallel fallback');
       }
       winner.response.fallback = {
@@ -1035,7 +1041,7 @@ export async function executeWithFallback(
           }
         });
       } catch (usageErr) {
-        if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
+        if (deadlineExceeded(usageErr)) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
         logger.warn({ err: usageErr, provider: step.provider.providerId, requestId: options?.requestId }, 'Failed to record usage for fallback provider');
       }
       logger.info(
@@ -1134,7 +1140,7 @@ export async function executeWithFallback(
     } catch (degradedErr) {
       if (isTerminalRoutingError(degradedErr)) throw degradedErr;
       if (trackSettlement(degradedErr)) throw degradedErr;
-      if (globalDeadline && Date.now() >= globalDeadline) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
+      if (deadlineExceeded(degradedErr)) throw new FallbackDeadlineExceededError(tried, globalTimeoutMs);
       logger.warn({ requestId: options?.requestId, err: degradedErr }, 'Graceful degradation also failed');
     }
   }
