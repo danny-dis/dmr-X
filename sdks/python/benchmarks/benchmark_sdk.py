@@ -198,7 +198,7 @@ def run_embedding_benchmark(
 def main():
     parser = argparse.ArgumentParser(description="DMR-X SDK Benchmark Suite")
     parser.add_argument("--api-key", default=None, help="DMR-X API key")
-    parser.add_argument("--base-url", default="http://localhost:3000", help="Gateway URL")
+    parser.add_argument("--base-url", default="http://localhost:47113", help="Gateway URL")
     parser.add_argument("--count", type=int, default=20, help="Number of requests")
     parser.add_argument("--parallel", type=int, default=1, help="Parallel workers")
     parser.add_argument("--stream", action="store_true", help="Run streaming benchmark")

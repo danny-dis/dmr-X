@@ -72,7 +72,7 @@ interface ResolvedGateway {
 }
 
 function resolveGateway(opts: GatewayCallOptions = {}): ResolvedGateway {
-  const url = opts.gatewayUrl ?? process.env.DMRX_GATEWAY_URL ?? 'http://localhost:3000';
+  const url = opts.gatewayUrl ?? process.env.DMRX_GATEWAY_URL ?? 'http://localhost:47113';
   const key = opts.apiKey ?? process.env.DMRX_INTERNAL_API_KEY;
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (key) headers['authorization'] = `Bearer ${key}`;

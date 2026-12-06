@@ -99,7 +99,7 @@ describe('dmrx setup --all', () => {
 
     const geminiMcp = JSON.parse(fs.readFileSync(path.join(location.home, '.gemini', 'mcp_config.json'), 'utf8'));
     expect(geminiMcp.mcpServers['dmr-x']).toEqual({
-      serverUrl: 'http://127.0.0.1:47113/sse',
+      serverUrl: 'http://127.0.0.1:47114/sse',
       env: { DMRX_API_KEY: apiKey },
     });
   });

@@ -93,7 +93,7 @@ def callback():
 def client(callback):
     return DMRXClient(
         api_key="test-key",
-        base_url="http://localhost:3000",
+        base_url="http://localhost:47113",
         observe=callback,
     )
 
@@ -102,7 +102,7 @@ def client(callback):
 def async_client(callback):
     return AsyncDMRXClient(
         api_key="test-key",
-        base_url="http://localhost:3000",
+        base_url="http://localhost:47113",
         observe=callback,
     )
 
@@ -532,7 +532,7 @@ class TestMultipleCallbacks:
 
         client = DMRXClient(
             api_key="test-key",
-            base_url="http://localhost:3000",
+            base_url="http://localhost:47113",
             observe=[cb1, cb2],
         )
 
@@ -644,7 +644,7 @@ class TestCallbackResilience:
 
         client = DMRXClient(
             api_key="test-key",
-            base_url="http://localhost:3000",
+            base_url="http://localhost:47113",
             observe=BrokenCallback(),
         )
 

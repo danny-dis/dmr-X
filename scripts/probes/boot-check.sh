@@ -7,7 +7,7 @@ GW_PID=$!
 echo "gw pid=$GW_PID"
 UP=""
 for i in $(seq 1 40); do
-  code=$(curl -s -o /dev/null -w "%{http_code}" -m 2 http://localhost:3000/health 2>/dev/null)
+  code=$(curl -s -o /dev/null -w "%{http_code}" -m 2 http://localhost:47113/health 2>/dev/null)
   if [ "$code" = "200" ]; then UP="yes after $((i*2))s"; break; fi
   # bail if process died
   if ! kill -0 "$GW_PID" 2>/dev/null; then echo "PROCESS DIED at ~$((i*2))s (last route before death below)"; break; fi
@@ -19,7 +19,7 @@ echo "LISTEN=$(grep -iE 'DMR-X Gateway running|All routes registered' "$LOG" | t
 echo "DB_ERRORS=$(grep -icE 'Failed to save database' "$LOG")"
 echo "FATAL=$(grep -icE 'fatal|Uncaught|Unhandled' "$LOG")"
 echo "=== health body ==="
-curl -s -m 4 http://localhost:3000/health
+curl -s -m 4 http://localhost:47113/health
 echo ""
 echo "=== tail 15 ==="
 tail -15 "$LOG"

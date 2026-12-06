@@ -48,7 +48,7 @@ def demo_auto_detect():
 
     client = DMRXClient(
         api_key="dmrx_...",
-        base_url="http://localhost:3000",
+        base_url="http://localhost:47113",
         observe=True,
     )
     print(f"Auto-detected backend: {backend}")
@@ -78,7 +78,7 @@ def demo_langfuse_explicit():
 
     client = DMRXClient(
         api_key="dmrx_...",
-        base_url="http://localhost:3000",
+        base_url="http://localhost:47113",
         observe=cb,
     )
 
@@ -123,7 +123,7 @@ def demo_mlflow_explicit():
 
     client = DMRXClient(
         api_key="dmrx_...",
-        base_url="http://localhost:3000",
+        base_url="http://localhost:47113",
         observe=cb,
     )
 
@@ -162,7 +162,7 @@ def demo_multiple_callbacks():
 
     client = DMRXClient(
         api_key="dmrx_...",
-        base_url="http://localhost:3000",
+        base_url="http://localhost:47113",
         observe=callbacks,
     )
 
@@ -209,7 +209,7 @@ def demo_custom_callback():
 
     client = DMRXClient(
         api_key="dmrx_...",
-        base_url="http://localhost:3000",
+        base_url="http://localhost:47113",
         observe=ConsoleCallback(),
     )
 

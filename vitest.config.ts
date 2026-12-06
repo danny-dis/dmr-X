@@ -165,7 +165,7 @@ export default defineConfig({
       },
       {
         // E2E (`bun run test:e2e`): runs against a live gateway at
-        // DMRX_GATEWAY_URL (default: http://localhost:3000). Requires
+        // DMRX_GATEWAY_URL (default: http://localhost:47113). Requires
         // DMRX_RUN_E2E=true to actually execute; without it, every E2E
         // file's `describe` is a `describe.skip` (per the test files' own
         // gating).
@@ -173,7 +173,7 @@ export default defineConfig({
         // Run the gateway before invoking test:e2e:
         //   DMRX_LOCAL_MODE=true bun run dev:gateway
         //   # in another shell:
-        //   DMRX_RUN_E2E=true DMRX_GATEWAY_URL=http://localhost:3000 bun run test:e2e
+        //   DMRX_RUN_E2E=true DMRX_GATEWAY_URL=http://localhost:47113 bun run test:e2e
         resolve: {
           alias: backendAlias,
         },

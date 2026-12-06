@@ -14,7 +14,7 @@ import (
 //
 // Usage:
 //
-//	client := dmrx.NewClient("dmrx_...", "http://localhost:3000")
+//	client := dmrx.NewClient("dmrx_...", "http://localhost:47113")
 //
 //	// Chat completion
 //	resp, err := client.Chat(ctx, &dmrx.ChatCompletionRequest{
@@ -64,11 +64,11 @@ func WithUserAgent(ua string) ClientOption {
 // NewClient creates a new DMR-X API client.
 //
 //	apiKey: DMR-X API key (starts with "dmrx_")
-//	baseURL: DMR-X gateway URL (default: "http://localhost:3000")
+//	baseURL: DMR-X gateway URL (default: "http://localhost:47113")
 //
 // Usage:
 //
-//	client := dmrx.NewClient("dmrx_abc123", "http://localhost:3000")
+//	client := dmrx.NewClient("dmrx_abc123", "http://localhost:47113")
 func NewClient(apiKey string, baseURL string, opts ...ClientOption) *Client {
 	c := &Client{
 		BaseURL:   baseURL,
@@ -90,7 +90,7 @@ func NewClient(apiKey string, baseURL string, opts ...ClientOption) *Client {
 func (c *Client) buildURL(path string) string {
 	base := c.BaseURL
 	if base == "" {
-		base = "http://localhost:3000"
+		base = "http://localhost:47113"
 	}
 	return fmt.Sprintf("%s%s", base, path)
 }

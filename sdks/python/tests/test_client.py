@@ -28,7 +28,7 @@ class TestDMRXClient:
     """Test suite for DMRXClient."""
 
     def setup_method(self):
-        self.client = DMRXClient(api_key="test-key", base_url="http://localhost:3000")
+        self.client = DMRXClient(api_key="test-key", base_url="http://localhost:47113")
 
     def test_chat_completion(self):
         """Test a basic chat completion request."""
@@ -466,7 +466,7 @@ class TestAsyncDMRXClient:
     async def test_async_client_init_and_close(self):
         """Async client can be initialized and closed."""
         from dmrx import AsyncDMRXClient
-        client = AsyncDMRXClient(api_key="test-key", base_url="http://localhost:3000")
+        client = AsyncDMRXClient(api_key="test-key", base_url="http://localhost:47113")
         await client.close()
         # No exception means success
 
@@ -475,7 +475,7 @@ class TestAsyncDMRXClient:
         """Test async chat completion."""
         from dmrx import AsyncDMRXClient
 
-        client = AsyncDMRXClient(api_key="test-key", base_url="http://localhost:3000")
+        client = AsyncDMRXClient(api_key="test-key", base_url="http://localhost:47113")
 
         mock_resp = {
             "id": "chatcmpl-async",

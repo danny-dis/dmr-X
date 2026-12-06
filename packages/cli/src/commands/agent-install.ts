@@ -22,7 +22,7 @@ interface AgentImportResponse {
 }
 
 function resolveBaseUrl(opts: { baseUrl?: string }): string {
-  return opts.baseUrl || process.env.DMRX_API_BASE_URL || 'http://localhost:3000/v1';
+  return opts.baseUrl || process.env.DMRX_API_BASE_URL || 'http://localhost:47113/v1';
 }
 
 export function createAgentInstallCommand(): Command {
@@ -37,7 +37,7 @@ export function createAgentInstallCommand(): Command {
       '  file <path.md>     import a local .md agent card\n' +
       '  text <name>        read agent markdown from stdin and import as <name>',
     )
-    .option('--base-url <url>', 'DMR-X gateway base URL (default: http://localhost:3000/v1)')
+    .option('--base-url <url>', 'DMR-X gateway base URL (default: http://localhost:47113/v1)')
     .option('--admin-key <key>', 'Admin API key (DMRX_ADMIN_API_KEY)')
     .action(async (source: string, ref: string | undefined, opts: { baseUrl?: string; adminKey?: string }) => {
       const baseUrl = resolveBaseUrl(opts);

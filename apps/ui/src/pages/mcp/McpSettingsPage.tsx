@@ -136,7 +136,7 @@ export function McpSettingsPage() {
     "dmr-x": {
       "command": "npx",
       "args": ["-y", "@dmr-x/mcp-server"],
-      "env": { "DMRX_BASE_URL": "http://localhost:3000" }
+      "env": { "DMRX_BASE_URL": "http://localhost:47113" }
     }
   }
 }`}</Code>

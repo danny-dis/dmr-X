@@ -9,7 +9,7 @@ This page documents the stable, supported `DMRX_*` environment variables. `.env.
 | Variable | Default | Required | Description |
 |----------|---------|----------|-------------|
 | `NODE_ENV` | `development` | Production | `development` or `production` |
-| `PORT` | `3000` | No | Gateway listen port |
+| `PORT` | `47113` | No | Gateway listen port |
 | `LOG_LEVEL` | `info` | No | Logger level: `debug`, `info`, `warn`, `error` |
 | `DMRX_DATA_DIR` | `~/.dmr-x` | No | Directory for SQLite database and data files. The MCP server uses `~/.dmr-x/mcp` if this is unset. |
 | `DMRX_UI_DIR` | `apps/gateway/public` | No | Static UI directory served by the gateway |
@@ -235,7 +235,7 @@ These variables control the opt-in E2E test suite. They have no effect on produc
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DMRX_RUN_E2E` | `false` | Set to `true` to enable the `tests/e2e/` suites (`bun run test:e2e`). |
-| `DMRX_GATEWAY_URL` | `http://localhost:3000` | Base URL the E2E tests target. |
+| `DMRX_GATEWAY_URL` | `http://localhost:47113` | Base URL the E2E tests target. |
 
 ## Provider Keys
 
@@ -336,7 +336,7 @@ Override default provider API base URLs:
 |----------|---------|----------|-------------|
 | `VITE_API_BASE` | (empty) | No | Browser API base URL. Empty means same origin (gateway serves UI). |
 
-In development, the Vite dev server runs at `:4200` and proxies `/v1/*` to the gateway at `:3000`. In production, the UI is served by the gateway itself from `apps/gateway/public`.
+In development, the Vite dev server runs at `:4200` and proxies `/v1/*` to the gateway at `:47113`. In production, the UI is served by the gateway itself from `apps/gateway/public`.
 
 ## mTLS (Mutual TLS)
 
@@ -444,7 +444,7 @@ Routing decisions happen at four levels. The first one that applies wins.
 Name the provider and model directly. Send the model as `provider/model`, for example `google/gemini-2.0-flash`:
 
 ```bash
-curl http://127.0.0.1:3000/v1/chat/completions \
+curl http://127.0.0.1:47113/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{"model": "google/gemini-2.0-flash", "messages": [{"role": "user", "content": "Hello"}]}'
 ```
@@ -466,9 +466,9 @@ Restart the gateway after changing these. The health checker also scopes its pro
 Set provider priority per provider. Providers carry a numeric priority (default `0`, higher tried first). Set it through the admin API with an admin key:
 
 ```bash
-ID=$(curl -s http://127.0.0.1:3000/v1/admin/providers -H "X-API-Key: $DMRX_ADMIN_API_KEY" \
+ID=$(curl -s http://127.0.0.1:47113/v1/admin/providers -H "X-API-Key: $DMRX_ADMIN_API_KEY" \
   | jq -r '.providers[] | select(.name=="google") | .id')
-curl -X PATCH http://127.0.0.1:3000/v1/admin/providers/$ID \
+curl -X PATCH http://127.0.0.1:47113/v1/admin/providers/$ID \
   -H "X-API-Key: $DMRX_ADMIN_API_KEY" -H "Content-Type: application/json" \
   -d '{"priority": 10}'
 ```

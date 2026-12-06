@@ -9,7 +9,7 @@ describeE2E('Agent Integration (Codex & Antigravity)', () => {
   let hasProviders = false;
 
   beforeAll(async () => {
-    const baseUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:3000';
+    const baseUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:47113';
     client = new TestClient(baseUrl);
     try {
       const models = await client.getModels();

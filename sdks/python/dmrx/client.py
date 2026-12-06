@@ -4,7 +4,7 @@ DMR-X Python SDK — Unified AI Gateway Client.
 Usage:
     from dmrx import DMRXClient
 
-    client = DMRXClient(api_key="dmrx_...", base_url="http://localhost:3000")
+    client = DMRXClient(api_key="dmrx_...", base_url="http://localhost:47113")
 
     # Chat completion (sync)
     response = client.chat.completions.create(
@@ -593,7 +593,7 @@ class DMRXClient:
 
     Args:
         api_key: DMR-X API key (starts with ``dmrx_``).
-        base_url: DMR-X gateway URL (default: ``http://localhost:3000``).
+        base_url: DMR-X gateway URL (default: ``http://localhost:47113``).
         timeout: Request timeout in seconds (default: 60).
         max_retries: Number of automatic retries on 5xx errors (default: 0).
         observe: Observability integration. One of:
@@ -628,7 +628,7 @@ class DMRXClient:
     def __init__(
         self,
         api_key: str,
-        base_url: str = "http://localhost:3000",
+        base_url: str = "http://localhost:47113",
         timeout: float = 60.0,
         max_retries: int = 0,
         observe: Optional[
@@ -665,7 +665,7 @@ class AsyncDMRXClient:
 
     Args:
         api_key: DMR-X API key (starts with ``dmrx_``).
-        base_url: DMR-X gateway URL (default: ``http://localhost:3000``).
+        base_url: DMR-X gateway URL (default: ``http://localhost:47113``).
         timeout: Request timeout in seconds (default: 60).
         max_retries: Number of automatic retries on 5xx errors (default: 0).
         observe: Observability integration. Same semantics as
@@ -683,7 +683,7 @@ class AsyncDMRXClient:
     def __init__(
         self,
         api_key: str,
-        base_url: str = "http://localhost:3000",
+        base_url: str = "http://localhost:47113",
         timeout: float = 60.0,
         max_retries: int = 0,
         observe: Optional[

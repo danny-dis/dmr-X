@@ -217,8 +217,8 @@ jobs:
         env:
           DMRX_LOCAL_MODE: 'true'
           DMRX_ENCRYPTION_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
-          DMRX_CORS_ORIGIN: 'http://127.0.0.1:3000'
-          PORT: '3000'
+          DMRX_CORS_ORIGIN: 'http://127.0.0.1:47113'
+          PORT: '47113'
         run: |
           bun apps/gateway/dist/main.js > /tmp/gateway.log 2>&1 &
           GATEWAY_PID=$!
@@ -227,7 +227,7 @@ jobs:
           # Wait for gateway to respond (200=healthy, 503=degraded but running)
           healthy=false
           for i in $(seq 1 90); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:3000/healthz 2>/dev/null || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:47113/healthz 2>/dev/null || true)
             if [ "$code" = "200" ] || [ "$code" = "503" ]; then
               echo "Gateway responding (HTTP $code) after ${i}s"
               healthy=true
@@ -255,16 +255,16 @@ jobs:
         run: |
           set -e
           # /livez — must always return 200
-          test "$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/livez)" = "200"
+          test "$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:47113/livez)" = "200"
           # /healthz — should be responsive (200 when healthy, 503 when degraded)
-          code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/healthz)
+          code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:47113/healthz)
           if [ "$code" != "200" ] && [ "$code" != "503" ]; then
             echo "::error::Health endpoint returned unexpected status $code"
             exit 1
           fi
           # /healthz has the expected fields
-          curl -sS http://127.0.0.1:3000/healthz | grep -q 'db_read'
-          curl -sS http://127.0.0.1:3000/healthz | grep -q 'candidates'
+          curl -sS http://127.0.0.1:47113/healthz | grep -q 'db_read'
+          curl -sS http://127.0.0.1:47113/healthz | grep -q 'candidates'
           echo "Smoke tests passed"
       - name: Run E2E suites
         # The real `tests/e2e/*.test.ts` suites self-gate on DMRX_RUN_E2E;
@@ -272,7 +272,7 @@ jobs:
         # curled /healthz and never exercised the suites (O8).
         env:
           DMRX_RUN_E2E: 'true'
-          DMRX_GATEWAY_URL: 'http://127.0.0.1:3000'
+          DMRX_GATEWAY_URL: 'http://127.0.0.1:47113'
           DMRX_LOCAL_MODE: 'true'
         run: bun run test:e2e
       - name: Stop gateway

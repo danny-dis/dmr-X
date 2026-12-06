@@ -32,7 +32,7 @@ if (typeof BigInt !== 'undefined' && !(BigInt.prototype as any).toJSON) {
 import { initDb, closeDb } from '@dmr-x/db';
 import { federationService } from '@dmr-x/federation';
 import { memoryService } from '@dmr-x/memory';
-import { logger, parseBodyLimit, parseTrustProxy } from '@dmr-x/utils';
+import { logger, parseBodyLimit, parseTrustProxy, resolveGatewayPort } from '@dmr-x/utils';
 import { workersService } from '@dmr-x/workers';
 import { retentionService } from '@dmr-x/telemetry';
 
@@ -60,7 +60,7 @@ const DEFAULT_MEMORY_LIMIT_BYTES = 1_500 * 1024 * 1024; // 1.5 GB
 
 function validateStartupConfig(): void {
   const errors: string[] = [];
-  const portValue = process.env.PORT || '3000';
+  const portValue = process.env.PORT || String(resolveGatewayPort());
   const port = Number(portValue);
   const isProduction = process.env.NODE_ENV === 'production';
 
@@ -210,7 +210,7 @@ function failIfInvalid(errors: string[]): void {
 async function main(): Promise<void> {
   validateStartupConfig();
   validateProductionConfig();
-  const port = parseInt(process.env.PORT || '3000', 10);
+  const port = resolveGatewayPort();
   const host = process.env.DMRX_HOST || '0.0.0.0';
 
   // Initialize SQLite database (async — loads WASM, runs migrations)

@@ -22,7 +22,7 @@ import (
 )
 
 func main() {
-    client := dmrx.NewClient("dmrx_...", "http://localhost:3000")
+    client := dmrx.NewClient("dmrx_...", "http://localhost:47113")
 
     resp, err := client.Chat(&dmrx.ChatCompletionRequest{
         Model: "auto-coding",

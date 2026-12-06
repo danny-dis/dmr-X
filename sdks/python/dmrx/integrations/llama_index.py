@@ -48,7 +48,7 @@ if HAS_LLAMA_INDEX:
 
         model: str = "auto"
         api_key: str = ""
-        base_url: str = "http://localhost:3000"
+        base_url: str = "http://localhost:47113"
         temperature: Optional[float] = None
         max_tokens: Optional[int] = None
         quality: Optional[str] = None

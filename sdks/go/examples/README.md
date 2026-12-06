@@ -4,7 +4,7 @@ This directory contains example programs demonstrating the DMR-X Go SDK.
 
 ## Prerequisites
 
-- A running DMR-X gateway (default: http://localhost:3000)
+- A running DMR-X gateway (default: http://localhost:47113)
 - A valid API key
 
 ## Running Examples
@@ -12,7 +12,7 @@ This directory contains example programs demonstrating the DMR-X Go SDK.
 ```bash
 # Set your API key
 export DMRX_API_KEY=dmrx_...
-export DMRX_BASE_URL=http://localhost:3000  # optional, defaults to :3000
+export DMRX_BASE_URL=http://localhost:47113  # optional, defaults to :47113
 
 # Chat example
 go run examples/chat/main.go

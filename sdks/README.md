@@ -45,7 +45,7 @@ Official SDKs for interacting with the [DMR-X](https://dmr-x.io) universal AI ro
 ```python
 from dmrx import DMRXClient
 
-client = DMRXClient(api_key="dmrx_...", base_url="http://localhost:3000")
+client = DMRXClient(api_key="dmrx_...", base_url="http://localhost:47113")
 response = client.chat.completions.create(
     model="auto-coding",
     messages=[{"role": "user", "content": "Hello!"}],
@@ -58,7 +58,7 @@ print(response.choices[0].message.content)
 ```go
 import "github.com/dmr-x/dmr-x/sdks/go"
 
-client := dmrx.NewClient("dmrx_...", "http://localhost:3000")
+client := dmrx.NewClient("dmrx_...", "http://localhost:47113")
 resp, _ := client.Chat(&dmrx.ChatCompletionRequest{
     Model:    "auto-coding",
     Messages: []dmrx.Message{{Role: dmrx.RoleUser, Content: "Hello!"}},

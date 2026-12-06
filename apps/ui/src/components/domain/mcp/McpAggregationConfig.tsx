@@ -210,7 +210,7 @@ export function McpAggregationConfig() {
                 <Input
                   value={serverUrl}
                   onChange={(e) => setServerUrl(e.target.value)}
-                  placeholder="http://localhost:3001/sse"
+                  placeholder="http://localhost:47114/sse"
                 />
               </div>
             )}

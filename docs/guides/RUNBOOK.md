@@ -20,7 +20,7 @@ Diagnose
 
 ```sh
 # 1. Check which providers are down
-curl -s http://gateway:3000/v1/admin/providers | jq '.[] | {name, is_healthy}'
+curl -s http://gateway:47113/v1/admin/providers | jq '.[] | {name, is_healthy}'
 
 # 2. Pick the first unhealthy one and test the upstream directly
 PROVIDER=openai
@@ -60,7 +60,7 @@ Diagnose
 
 ```sh
 # Get the provider row
-curl -s http://gateway:3000/v1/admin/providers | \
+curl -s http://gateway:47113/v1/admin/providers | \
   jq '.[] | select(.is_healthy == 0) | {id, name, last_health_check, consecutive_failures}'
 ```
 
@@ -69,10 +69,10 @@ Mitigate
 - If transient (network blip): wait. The health checker will recover it
 - If sustained: rotate the API key, then re-activate:
   ```sh
-  curl -X POST http://gateway:3000/v1/admin/providers/{id}/rotate \
+  curl -X POST http://gateway:47113/v1/admin/providers/{id}/rotate \
     -H "X-Admin-Key: $DMRX_ADMIN_API_KEY" \
     -d '{"newKey": "sk-..."}'
-  curl -X POST http://gateway:3000/v1/admin/providers/{id}/reactivate \
+  curl -X POST http://gateway:47113/v1/admin/providers/{id}/reactivate \
     -H "X-Admin-Key: $DMRX_ADMIN_API_KEY"
   ```
 - If the upstream is down: disable routing to it via
@@ -98,7 +98,7 @@ curl -s http://gateway:9464/metrics | \
 
 # 2. In Grafana: open the Error rate by error code panel
 # 3. Sample failing requests via the admin log API:
-curl -s "http://gateway:3000/v1/admin/requests?provider=openai&status=5xx&limit=10"
+curl -s "http://gateway:47113/v1/admin/requests?provider=openai&status=5xx&limit=10"
 ```
 
 Mitigate
@@ -150,23 +150,23 @@ billing account.
 curl -s http://gateway:9464/metrics | grep '^dmr_cost_estimate_usd_total'
 
 # 2. Find the top tenant
-curl -s "http://gateway:3000/v1/admin/usage?groupBy=tenant&window=1h" | \
+curl -s "http://gateway:47113/v1/admin/usage?groupBy=tenant&window=1h" | \
   jq 'sort_by(-.costUsd) | .[0:5]'
 
 # 3. Check for runaway loops in /v1/requests
-curl -s "http://gateway:3000/v1/admin/requests?window=10m&orderBy=cost&limit=10"
+curl -s "http://gateway:47113/v1/admin/requests?window=10m&orderBy=cost&limit=10"
 ```
 
 Mitigate
 
 - If a single tenant is responsible: suspend their API key
   ```sh
-  curl -X POST http://gateway:3000/v1/admin/tenants/{id}/suspend \
+  curl -X POST http://gateway:47113/v1/admin/tenants/{id}/suspend \
     -H "X-Admin-Key: $DMRX_ADMIN_API_KEY"
   ```
 - If a single model is responsible: deactivate it
   ```sh
-  curl -X PATCH http://gateway:3000/v1/admin/models/{id} \
+  curl -X PATCH http://gateway:47113/v1/admin/models/{id} \
     -H "X-Admin-Key: $DMRX_ADMIN_API_KEY" \
     -d '{"is_active": false}'
   ```
@@ -297,18 +297,18 @@ docker logs dmr-x-gateway --since 10m 2>&1 | \
   jq -r 'select(.level >= 50) | "\(.time) [\(.level)] \(.msg)"'
 
 # List running conversations
-curl -s http://gateway:3000/v1/conversations?limit=20 \
+curl -s http://gateway:47113/v1/conversations?limit=20 \
   -H "Authorization: Bearer $DMRX_ADMIN_API_KEY" | jq
 
 # List recent requests with errors
-curl -s "http://gateway:3000/v1/admin/requests?status=5xx&window=1h" \
+curl -s "http://gateway:47113/v1/admin/requests?status=5xx&window=1h" \
   -H "Authorization: Bearer $DMRX_ADMIN_API_KEY" | jq
 
 # Re-activate a provider
-curl -X POST http://gateway:3000/v1/admin/providers/{id}/reactivate \
+curl -X POST http://gateway:47113/v1/admin/providers/{id}/reactivate \
   -H "X-Admin-Key: $DMRX_ADMIN_API_KEY"
 
 # Suspend a tenant (stops all their requests)
-curl -X POST http://gateway:3000/v1/admin/tenants/{id}/suspend \
+curl -X POST http://gateway:47113/v1/admin/tenants/{id}/suspend \
   -H "X-Admin-Key: $DMRX_ADMIN_API_KEY"
 ```

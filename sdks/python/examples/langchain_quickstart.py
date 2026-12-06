@@ -18,7 +18,7 @@ from dmrx.integrations.langchain import ChatDMRX
 
 # ── Configuration ─────────────────────────────────────────────────
 API_KEY = os.environ.get("DMRX_API_KEY", "dmrx_dev_key")
-BASE_URL = os.environ.get("DMRX_BASE_URL", "http://localhost:3000")
+BASE_URL = os.environ.get("DMRX_BASE_URL", "http://localhost:47113")
 
 
 def demo_basic():

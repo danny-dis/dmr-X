@@ -15,7 +15,7 @@ const EXAMPLES = {
   openai: {
     title: 'OpenAI compatible',
     subtitle: '/v1/chat/completions',
-    code: `curl http://localhost:3000/v1/chat/completions \\
+    code: `curl http://localhost:47113/v1/chat/completions \\
   -H "Authorization: Bearer $DMRX_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -28,7 +28,7 @@ const EXAMPLES = {
   anthropic: {
     title: 'Anthropic compatible',
     subtitle: '/v1/messages',
-    code: `curl http://localhost:3000/v1/messages \\
+    code: `curl http://localhost:47113/v1/messages \\
   -H "x-api-key: $DMRX_KEY" \\
   -H "anthropic-version: 2023-06-01" \\
   -H "Content-Type: application/json" \\
@@ -43,7 +43,7 @@ const EXAMPLES = {
   gemini: {
     title: 'Gemini compatible',
     subtitle: '/v1/gemini/generateContent',
-    code: `curl "http://localhost:3000/v1/gemini/generateContent?key=$DMRX_KEY" \\
+    code: `curl "http://localhost:47113/v1/gemini/generateContent?key=$DMRX_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
     "contents": [{
@@ -54,7 +54,7 @@ const EXAMPLES = {
   image: {
     title: 'Image generation',
     subtitle: '/v1/images/generations',
-    code: `curl http://localhost:3000/v1/images/generations \\
+    code: `curl http://localhost:47113/v1/images/generations \\
   -H "Authorization: Bearer $DMRX_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -65,7 +65,7 @@ const EXAMPLES = {
   embed: {
     title: 'Embeddings',
     subtitle: '/v1/embeddings',
-    code: `curl http://localhost:3000/v1/embeddings \\
+    code: `curl http://localhost:47113/v1/embeddings \\
   -H "Authorization: Bearer $DMRX_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -76,7 +76,7 @@ const EXAMPLES = {
   tool: {
     title: 'Tool execution',
     subtitle: '/v1/tools/execute',
-    code: `curl http://localhost:3000/v1/tools/execute \\
+    code: `curl http://localhost:47113/v1/tools/execute \\
   -H "Authorization: Bearer $DMRX_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -137,7 +137,7 @@ export function ConnectPage() {
             </div>
             <div>
               <p className="text-[10px] text-fg-muted uppercase tracking-wider">Endpoint</p>
-              <p className="text-sm font-mono text-fg">http://localhost:3000</p>
+              <p className="text-sm font-mono text-fg">http://localhost:47113</p>
             </div>
           </div>
         </Card>

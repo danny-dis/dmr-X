@@ -584,7 +584,7 @@ export class AgentScheduler {
 
     const prompt = job.prompt || `Scheduled run for ${definition.name}`;
     const maxSteps = job.maxSteps ?? 5;
-    const gatewayUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:3000';
+    const gatewayUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:47113';
     const internalKey = process.env.DMRX_INTERNAL_API_KEY;
 
     // SECURITY: never transmit the internal bearer key in cleartext to a

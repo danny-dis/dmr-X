@@ -25,10 +25,10 @@ For local development, set `DMRX_LOCAL_MODE=true` in `.env` so tenant API keys a
 bun run dev:gateway
 ```
 
-The gateway listens on http://127.0.0.1:3000. Check `GET /livez` for a liveness answer and `GET /healthz` for database, candidate, and memory status. Send a first request through a meta-model and the router will pick a candidate for you:
+The gateway listens on http://127.0.0.1:47113. Check `GET /livez` for a liveness answer and `GET /healthz` for database, candidate, and memory status. Send a first request through a meta-model and the router will pick a candidate for you:
 
 ```bash
-curl http://127.0.0.1:3000/v1/chat/completions \
+curl http://127.0.0.1:47113/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{"model": "auto", "messages": [{"role": "user", "content": "Say hello"}]}'
 ```
@@ -95,7 +95,7 @@ Install dependencies once with `bun install --frozen-lockfile`. The root scripts
 
 | Command | What it does |
 | --- | --- |
-| `bun run dev:gateway` | Gateway in watch mode on port 3000 |
+| `bun run dev:gateway` | Gateway in watch mode on port 47113 |
 | `bun run dev:ui` | UI dev server on port 4200 |
 | `bun run build` | Build every workspace package |
 | `bun run build:ui` | Build the dashboard into `apps/gateway/public` |

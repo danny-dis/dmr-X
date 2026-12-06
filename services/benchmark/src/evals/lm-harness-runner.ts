@@ -10,7 +10,7 @@
  *   2. DMRX_BENCHMARK_LM_HARNESS_ENABLED=true is set
  * 
  * Usage in benchmark.service.ts:
- *   const runner = new LmHarnessRunner({ gatewayUrl: 'http://localhost:3000' });
+ *   const runner = new LmHarnessRunner({ gatewayUrl: 'http://localhost:47113' });
  *   const result = await runner.runTask('gpqa', { model: 'gpt-4o', provider: 'openai' });
  */
 

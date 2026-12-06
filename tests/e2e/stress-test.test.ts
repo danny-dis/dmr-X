@@ -99,7 +99,7 @@ describeE2E('Stress Tests - Failure & Load Balancing', () => {
 
   beforeAll(async () => {
     // Gateway runs on port 3000 in local mode
-    const baseUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:3000';
+    const baseUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:47113';
     const apiKey = process.env.DMRX_ADMIN_API_KEY || 'dmrx-local-admin-key-2026';
     client = new TestClient(baseUrl, apiKey);
 

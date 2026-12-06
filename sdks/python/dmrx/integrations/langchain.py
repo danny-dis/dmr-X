@@ -10,7 +10,7 @@ Usage:
     llm = ChatDMRX(
         model="auto-coding",
         api_key="dmrx_...",
-        base_url="http://localhost:3000",
+        base_url="http://localhost:47113",
     )
 
     # Standard LangChain usage
@@ -194,7 +194,7 @@ class ChatDMRX(BaseChatModel):
 
     model: str = Field(default="auto", description="Model name or meta-model alias")
     api_key: str = Field(default="", description="DMR-X API key")
-    base_url: str = Field(default="http://localhost:3000", description="DMR-X gateway URL")
+    base_url: str = Field(default="http://localhost:47113", description="DMR-X gateway URL")
     temperature: Optional[float] = Field(default=None, ge=0, le=2)
     max_tokens: Optional[int] = Field(default=None, ge=1)
     top_p: Optional[float] = Field(default=None, ge=0, le=1)

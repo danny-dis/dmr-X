@@ -30,23 +30,23 @@ export default defineConfig({
     host: true,
     proxy: {
       '/v1': {
-        target: process.env.VITE_GATEWAY_URL || 'http://localhost:3000',
+        target: process.env.VITE_GATEWAY_URL || 'http://localhost:47113',
         changeOrigin: true,
       },
       '/health': {
-        target: process.env.VITE_GATEWAY_URL || 'http://localhost:3000',
+        target: process.env.VITE_GATEWAY_URL || 'http://localhost:47113',
         changeOrigin: true,
       },
       '/healthz': {
-        target: process.env.VITE_GATEWAY_URL || 'http://localhost:3000',
+        target: process.env.VITE_GATEWAY_URL || 'http://localhost:47113',
         changeOrigin: true,
       },
       '/ready': {
-        target: process.env.VITE_GATEWAY_URL || 'http://localhost:3000',
+        target: process.env.VITE_GATEWAY_URL || 'http://localhost:47113',
         changeOrigin: true,
       },
       '/livez': {
-        target: process.env.VITE_GATEWAY_URL || 'http://localhost:3000',
+        target: process.env.VITE_GATEWAY_URL || 'http://localhost:47113',
         changeOrigin: true,
       },
     },

@@ -480,7 +480,7 @@ DMR-X ships an **Agent-as-a-Service runtime** built under `services/agent-regist
 
 Pages include: Dashboard, Playground, Providers, Models, FreeTier, FreeTierDashboard, Tenants, Policies, Quotas, Requests, Routing, Benchmarks, Observability, Memory, Workers, Federation, Sandbox, Settings, Usage, MCP, Connect, Tools, Marketplace, Agents, AgentAnalytics, FusionPanel, CostDashboard, Credits, Infrastructure, Integrations, ClaudeCode, Codex, OpenCode, Antigravity, Compression, NotFound, plus config tabs inside settings.
 
-The UI communicates with the gateway via the `/v1/admin/*` API endpoints. In development, Vite runs at `:4200` and proxies `/v1/*` to the gateway at `:3000`.
+The UI communicates with the gateway via the `/v1/admin/*` API endpoints. In development, Vite runs at `:4200` and proxies `/v1/*` to the gateway at `:47113`.
 
 ## Monitoring / Operator
 

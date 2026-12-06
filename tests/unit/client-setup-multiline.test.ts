@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 async function setup(value: string, option = '--api-key'): Promise<void> {
-  const args = ['--gemini', '--base-url', 'http://127.0.0.1:3000/v1'];
+  const args = ['--gemini', '--base-url', 'http://127.0.0.1:47113/v1'];
   if (option === '--base-url') args[2] = value;
   else args.push(option, value);
   await createSetupCommand().parseAsync(args, { from: 'user' });

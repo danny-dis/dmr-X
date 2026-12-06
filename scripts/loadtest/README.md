@@ -25,7 +25,7 @@ All scripts read `GATEWAY_URL` and `OPENAI_API_KEY` from the environment.
 
 ```sh
 # Smoke test (no API key required, just hits /healthz)
-GATEWAY_URL=http://localhost:3000 k6 run scripts/loadtest/smoke.js
+GATEWAY_URL=http://localhost:47113 k6 run scripts/loadtest/smoke.js
 
 # Baseline (real upstream — uses OpenAI credits)
 GATEWAY_URL=https://gateway.example.com \

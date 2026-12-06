@@ -242,10 +242,10 @@ function setupGeminiMcp(baseUrl: string, apiKey: string): SetupStep {
   const filePath = join(dir, 'mcp_config.json');
 
   // Derive MCP SSE URL from the gateway base URL
-  // Default gateway :3000/v1 → MCP server :3001/sse
+  // Default gateway :47113/v1 → MCP server :47114/sse (legacy :3000 → :47114 too)
   const gatewayRoot = baseUrl.replace(/\/v1\/?$/, '').replace(/\/+$/, '');
-  const mcpUrl = gatewayRoot.includes(':3000')
-    ? 'http://localhost:3001/sse'
+  const mcpUrl = /:(47113|3000)$/.test(gatewayRoot)
+    ? `${gatewayRoot.replace(/:(47113|3000)$/, ':47114')}/sse`
     : `${gatewayRoot}/sse`;
 
   const backup = backupFile(filePath);
@@ -273,10 +273,10 @@ export function createSetupCommand(): Command {
     .option('--codex', 'Configure Codex CLI')
     .option('--cursor', 'Configure Cursor')
     .option('--gemini', 'Configure Gemini CLI (sets GOOGLE_GEMINI_BASE_URL + MCP)')
-    .option('--base-url <url>', 'DMR-X gateway base URL (default: http://localhost:3000/v1)')
+    .option('--base-url <url>', 'DMR-X gateway base URL (default: http://localhost:47113/v1)')
     .option('--api-key <key>', 'DMR-X API key (default: DMRX_API_KEY env var)')
     .action(async (opts) => {
-      const baseUrl = opts.baseUrl || process.env.DMRX_API_BASE_URL || 'http://localhost:3000/v1';
+      const baseUrl = opts.baseUrl || process.env.DMRX_API_BASE_URL || 'http://localhost:47113/v1';
       const apiKey = opts.apiKey || process.env.DMRX_API_KEY || '';
       const hasClaude = opts.all || opts.claude;
       const hasOpencode = opts.all || opts.opencode;

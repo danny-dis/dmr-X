@@ -50,7 +50,7 @@ See [CONFIGURATION.md](CONFIGURATION.md) for all variables.
 bun run start
 ```
 
-Gateway starts on `PORT` (default 3000). Open `http://localhost:3000` for the admin UI.
+Gateway starts on `PORT` (default 47113). Open `http://localhost:47113` for the admin UI.
 
 ## Docker
 
@@ -94,7 +94,7 @@ Never bake `.env` into container images. Use environment variables or a secrets 
 ```bash
 docker build -t dmr-x .
 docker run -d \
-  -p 3000:3000 \
+  -p 47113:47113 \
   -e NODE_ENV=production \
   -e DMRX_ADMIN_API_KEY=your-admin-key \
   -e DMRX_DATA_DIR=/app/data \
@@ -155,7 +155,7 @@ See [DISTRIBUTION.md](DISTRIBUTION.md) for install script details and CI/CD work
 
 ### Networking
 
-- [ ] Expose port 3000 (or configured `PORT`)
+- [ ] Expose port 47113 (or configured `PORT`)
 - [ ] Configure reverse proxy (nginx, Caddy, etc.) if needed
 - [ ] If behind a reverse proxy, set `DMRX_TRUST_PROXY=true` so the gateway honors `X-Forwarded-For` and `X-Forwarded-Proto`. Without this, client IPs will be wrong and rate-limiting/audit logs will misattribute requests.
 - [ ] Set up TLS termination at the proxy layer
@@ -189,11 +189,11 @@ All endpoints return JSON:
 
 ```bash
 # Basic health (liveness — always returns 200)
-curl http://localhost:3000/health
+curl http://localhost:47113/health
 # {"status":"ok"}
 
 # Health with subsystem checks (returns 503 if any check fails)
-curl http://localhost:3000/healthz
+curl http://localhost:47113/healthz
 # {
 #   "status": "ok",
 #   "checks": {
@@ -206,11 +206,11 @@ curl http://localhost:3000/healthz
 # }
 
 # Readiness probe (503 if router has no candidates)
-curl http://localhost:3000/ready
+curl http://localhost:47113/ready
 # {"status":"ready"}
 
 # Liveness probe
-curl http://localhost:3000/livez
+curl http://localhost:47113/livez
 # {"status":"alive"}
 ```
 
@@ -253,7 +253,7 @@ The Prometheus port (`9464`) is not exposed in the default `docker-compose.yml` 
 services:
   gateway:
     ports:
-      - "3000:3000"
+      - "47113:47113"
       - "9464:9464"   # Prometheus metrics
 ```
 
@@ -278,7 +278,7 @@ server {
     # add set_real_ip_from lines for any other trusted proxy CIDRs
 
     location / {
-        proxy_pass http://localhost:3000;
+        proxy_pass http://localhost:47113;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -296,7 +296,7 @@ server {
 
 ```
 dmrx.example.com {
-    reverse_proxy localhost:3000
+    reverse_proxy localhost:47113
 }
 ```
 
@@ -304,7 +304,7 @@ dmrx.example.com {
 
 | Problem | Solution |
 |---------|----------|
-| `EADDRINUSE` on port 3000 | Kill the old process holding the port, or change `PORT` |
+| `EADDRINUSE` on port 47113 | Kill the old process holding the port, or change `PORT` |
 | `bun --watch` crashes | Use `bun run dev:gateway` instead — it handles watch mode correctly |
 | `turbo build` fails on Windows | Build each package individually: `bun run build` |
 | SQLite save errors | Check disk space and `DMRX_DATA_DIR` permissions |

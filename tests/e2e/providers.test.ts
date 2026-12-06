@@ -32,7 +32,7 @@ describeE2E('Provider Integration E2E', () => {
 
   beforeAll(() => {
     // Gateway must be running; DMRX_LOCAL_MODE=true allows skipping API key auth
-    const baseUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:3000';
+    const baseUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:47113';
     client = new TestClient(baseUrl);
   });
 

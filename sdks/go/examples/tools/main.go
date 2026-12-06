@@ -15,7 +15,7 @@ func main() {
 	}
 	baseURL := os.Getenv("DMRX_BASE_URL")
 	if baseURL == "" {
-		baseURL = "http://localhost:3000"
+		baseURL = "http://localhost:47113"
 	}
 
 	client := dmrx.NewClient(apiKey, baseURL)

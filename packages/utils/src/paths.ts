@@ -13,16 +13,16 @@ export function resolveDataDir(): string {
   return process.env.DMRX_DATA_DIR || path.join(os.homedir(), '.dmr-x');
 }
 
-/** Documented default gateway port (.env.example, docs/CONFIGURATION.md). */
-export const DEFAULT_GATEWAY_PORT = 3000;
+/** Documented default gateway port (.env.example, docs/guides/CONFIGURATION.md). */
+export const DEFAULT_GATEWAY_PORT = 47113;
 
 /**
  * Resolve the port the gateway listens on.
  *
  * Single source of truth so companion services agree with `main.ts` on where
- * the gateway actually is when PORT is unset. The sidecar/godmode boot paths
- * previously hardcoded `47113` while `main.ts` defaulted to `3000`, so an
- * unset PORT left godmode's LLM relay pointed at a dead port.
+ * the gateway actually is when PORT is unset. The defaults sit in one block
+ * (gateway 47113, MCP/A2A 47114, godmode 47115) so the three local services
+ * never collide and never point at each other by mistake.
  */
 export function resolveGatewayPort(): number {
   const raw = process.env.PORT;

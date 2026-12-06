@@ -14,7 +14,7 @@ import { validateBaseUrlForSSRF } from './admin-ssrf.js';
 // ---------------------------------------------------------------------------
 //
 // The A2A implementation lives in the MCP sidecar, a separate process on
-// :47114. A browser served by the gateway on :3000 cannot reach it same-origin,
+// :47114. A browser served by the gateway on :47113 cannot reach it same-origin,
 // so the admin UI had no way to show an agent card, list tasks, or cancel one —
 // the A2A "page" was a static block of text describing endpoints nobody could
 // call.

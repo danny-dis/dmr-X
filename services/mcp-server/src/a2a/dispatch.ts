@@ -99,7 +99,7 @@ export async function dispatchTask(taskId: string, headers: RequestHeaders): Pro
 
   tm.setStatus(taskId, 'working');
 
-  const gatewayUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:3000';
+  const gatewayUrl = process.env.DMRX_GATEWAY_URL || 'http://localhost:47113';
   const apiKey = resolveGatewayKey(headers);
   const taskText = messageText(task.history[task.history.length - 1]);
 

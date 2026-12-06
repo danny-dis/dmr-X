@@ -3,7 +3,7 @@
 #   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
 #
 # What you get:
-#   - gateway           DMR-X gateway on :3000
+#   - gateway           DMR-X gateway on :47113
 #   - backup            Cron-driven SQLite backup to /var/backups/dmr-x
 #   - prometheus        Metrics scrape on :9090
 #   - alertmanager      Alert routing on :9093
@@ -49,10 +49,10 @@ services:
     hostname: dmr-x-gateway
     networks: [dmr-x]
     ports:
-      - "${DMRX_GATEWAY_PORT:-3000}:3000"
+      - "${DMRX_GATEWAY_PORT:-47113}:47113"
     environment:
       NODE_ENV: production
-      PORT: 3000
+      PORT: 47113
       LOG_LEVEL: info
       DMRX_LOCAL_MODE: "false"
       DMRX_ADMIN_API_KEY: ${DMRX_ADMIN_API_KEY:?DMRX_ADMIN_API_KEY is required}
@@ -93,7 +93,7 @@ services:
         max-file: "5"
         labels: "service,env"
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/healthz"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:47113/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3

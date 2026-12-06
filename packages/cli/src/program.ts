@@ -70,7 +70,7 @@ export function runProgram(version: string, argv: string[]): void {
       chalk.cyan('      dmrx setup --claude'),
       chalk.cyan('      dmrx setup --opencode --codex --cursor'),
       chalk.cyan('      dmrx setup --gemini'),
-      chalk.cyan('      dmrx setup --all --base-url http://localhost:3000/v1'),
+      chalk.cyan('      dmrx setup --all --base-url http://localhost:47113/v1'),
       chalk.cyan('      dmrx setup --claude --api-key sk-...'),
       '',
       chalk.white('    Remove AI agent tool config:'),

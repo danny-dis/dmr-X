@@ -4,7 +4,7 @@ Benchmark suite for measuring the DMR-X Python SDK performance.
 
 ## Prerequisites
 
-- A running DMR-X gateway (default: http://localhost:3000)
+- A running DMR-X gateway (default: http://localhost:47113)
 - A valid API key
 - Python 3.10+
 

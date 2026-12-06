@@ -80,7 +80,7 @@ if %errorlevel% neq 0 (
 (
     echo @echo off
     echo echo Starting DMR-X...
-    echo echo Open http://localhost:3000 in your browser
+    echo echo Open http://localhost:47113 in your browser
     echo echo Press Ctrl+C to stop
     echo echo.
     echo "%INSTALL_DIR%\dmrx.exe"
@@ -94,7 +94,7 @@ echo.
 echo  To start DMR-X:
 echo    1. Open a new terminal
 echo    2. Run: dmrx
-echo    3. Open http://localhost:3000
+echo    3. Open http://localhost:47113
 echo.
 echo  To add API keys:
 echo    - Go to Provider Keys page in the UI

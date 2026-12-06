@@ -38,23 +38,23 @@ curl -sL https://github.com/danny-dis/dmr-X/releases/latest/download/dmrx-linux-
 
 ```bash
 docker compose up -d
-# Gateway is at http://localhost:3000
-# UI at http://localhost:3000
+# Gateway is at http://localhost:47113
+# UI at http://localhost:47113
 
 # Demo stack (free-tier providers + sample agent + MCP aggregation)
 docker compose -f docker-compose.demo.yml up -d
-# Gateway :3000
-# UI :3000
+# Gateway :47113
+# UI :47113
 # dmrx-mcp SSE endpoint :47114
 ```
 
 ## 1. Run gateway and UI
 
 ```bash
-# Dev gateway only (Fastify :3000)
+# Dev gateway only (Fastify :47113)
 bun run dev:gateway
 
-# Dev UI only (Vite :4200, proxies /v1/* to :3000)
+# Dev UI only (Vite :4200, proxies /v1/* to :47113)
 bun run dev:ui
 
 # Production
@@ -70,10 +70,10 @@ Verify health:
 
 ```bash
 # Models list / health
-curl http://localhost:3000/v1/models | head
+curl http://localhost:47113/v1/models | head
 
 # Free-tier providers report
-curl -s http://localhost:3000/v1/models | python - <<'PY'
+curl -s http://localhost:47113/v1/models | python - <<'PY'
 import sys, json
 for m in json.load(sys.stdin).get('data', []):
     if ':free' in m.get('id', ''):
@@ -85,14 +85,14 @@ PY
 
 ```bash
 # 1. Create tenant
-curl -s -X POST http://localhost:3000/v1/admin/tenants \
+curl -s -X POST http://localhost:47113/v1/admin/tenants \
   -H "Authorization: Bearer ***" \
   -H "Content-Type: application/json" \
   -d '{"name": "acme-corp"}'
 # → returns { id, name, ... } — save tenant id
 
 # 2. Create tenant-scoped API key
-curl -s -X POST http://localhost:3000/v1/admin/api-keys \
+curl -s -X POST http://localhost:47113/v1/admin/api-keys \
   -H "Authorization: Bearer ***" \
   -H "Content-Type: application/json" \
   -d '{"tenant_id": "<tenant-id>", "name": "Production", "scopes": ["chat","images","audio","mcp"]}'
@@ -103,7 +103,7 @@ curl -s -X POST http://localhost:3000/v1/admin/api-keys \
 #    admin key; a single tenant key still gates tenant-scoped generation.
 ```
 
-> Admin UI notes: The React/Vite admin dashboard at `http://localhost:3000` lets
+> Admin UI notes: The React/Vite admin dashboard at `http://localhost:47113` lets
 > you manage providers, models, tenants, keys, policies, quotas, requests,
 > benchmarking, and usage without curl. Reach it directly after
 > `bun run dev:gateway` or `docker compose up -d`.
@@ -115,11 +115,11 @@ DMR-X dynamically selects the best provider or matches a meta-model alias.
 ### Meta-model aliases
 
 ```bash
-curl -X POST http://localhost:3000/v1/chat/completions \
+curl -X POST http://localhost:47113/v1/chat/completions \
   -H "Authorization: Bearer ***" \
   -d '{"model": "auto-coding", "messages": [{"role":"user","content":"Write sorting in TS"}]}'
 
-curl -X POST http://localhost:3000/v1/chat/completions \
+curl -X POST http://localhost:47113/v1/chat/completions \
   -H "Authorization: Bearer ***" \
   -d '{"model": "auto-smart", "messages": [{"role":"user","content":"What is entropy?"}]}'
 ```
@@ -142,7 +142,7 @@ export DMRX_FREE_TIER_STRATEGY=prioritize
 Per-request override:
 
 ```bash
-curl -X POST http://localhost:3000/v1/chat/completions \
+curl -X POST http://localhost:47113/v1/chat/completions \
   -H "Authorization: Bearer ***" \
   -H "X-Free-Tier-Strategy: prioritize" \
   -d '{"model":"auto-fast","messages":[{"role":"user","content":"Hey"}]}'
@@ -152,7 +152,7 @@ curl -X POST http://localhost:3000/v1/chat/completions \
 
 ```bash
 # Use providers in order; exclude providers; prefer local Ollama
-curl -X POST http://localhost:3000/v1/chat/completions \
+curl -X POST http://localhost:47113/v1/chat/completions \
   -H "Authorization: Bearer ***" \
   -H "X-Provider-Preference: ollama,deepseek,xai" \
   -H "X-Provider-Blacklist: openai,anthropic" \
@@ -163,7 +163,7 @@ curl -X POST http://localhost:3000/v1/chat/completions \
 
 ## 4. Agent-as-a-Service (AaaS) quickstart
 
-This section assumes the gateway is running at `http://localhost:3000/v1`.
+This section assumes the gateway is running at `http://localhost:47113/v1`.
 
 ### 4.1 Install an agent
 
@@ -171,7 +171,7 @@ Markdown file:
 
 ```bash
 dmrx agent install file ./agent.md \
-  --base-url http://localhost:3000/v1 \
+  --base-url http://localhost:47113/v1 \
   --admin-key ***
 ```
 
@@ -179,26 +179,26 @@ GitHub repo:
 
 ```bash
 dmrx agent install github https://github.com/acme/agents \
-  --base-url http://localhost:3000/v1 \
+  --base-url http://localhost:47113/v1 \
   --admin-key ***
 ```
 
 ZIP / marketplace:
 
 ```bash
-curl -X POST http://localhost:3000/v1/agents/import \
+curl -X POST http://localhost:47113/v1/agents/import \
   -H "Authorization: Bearer ***" \
   -F "file=@agent.zip"
 
 # or marketplace
-curl -X POST http://localhost:3000/v1/marketplace/<id>/install \
+curl -X POST http://localhost:47113/v1/marketplace/<id>/install \
   -H "Authorization: Bearer ***"
 
 # list installed agents
-curl http://localhost:3000/v1/agents \
+curl http://localhost:47113/v1/agents \
   -H "Authorization: Bearer ***"
 
-curl http://localhost:3000/v1/agents/<agent-id> \
+curl http://localhost:47113/v1/agents/<agent-id> \
   -H "Authorization: Bearer ***"
 ```
 
@@ -207,7 +207,7 @@ Sample agent template location: `examples/agents/hello-researcher/agent.md`.
 ### 4.2 Agent chat
 
 ```bash
-curl -X POST http://localhost:3000/v1/agent-chat \
+curl -X POST http://localhost:47113/v1/agent-chat \
   -H "Authorization: Bearer ***" \
   -H "Content-Type: application/json" \
   -d '{"agent_id":"<agent-id>","messages":[{"role":"user","content":"Summarize today's top AI news"}]}'
@@ -218,7 +218,7 @@ curl -X POST http://localhost:3000/v1/agent-chat \
 Reuse a `conversation_id` from a prior agent chat.
 
 ```bash
-curl -X POST http://localhost:3000/v1/agent-chat \
+curl -X POST http://localhost:47113/v1/agent-chat \
   -H "Authorization: Bearer ***" \
   -H "Content-Type: application/json" \
   -d '{
@@ -231,7 +231,7 @@ curl -X POST http://localhost:3000/v1/agent-chat \
 For plain chat resumes, resend prior `messages` plus the new turn:
 
 ```bash
-curl -X POST http://localhost:3000/v1/chat/completions \
+curl -X POST http://localhost:47113/v1/chat/completions \
   -H "Authorization: Bearer ***" \
   -d '{
     "model":"auto-smart",
@@ -248,19 +248,19 @@ curl -X POST http://localhost:3000/v1/chat/completions \
 
 ```bash
 # Executions list
-curl http://localhost:3000/v1/admin/executions \
+curl http://localhost:47113/v1/admin/executions \
   -H "Authorization: Bearer ***"
 
 # Single execution
-curl http://localhost:3000/v1/admin/executions/<execution-id> \
+curl http://localhost:47113/v1/admin/executions/<execution-id> \
   -H "Authorization: Bearer ***"
 
 # Evaluations list
-curl http://localhost:3000/v1/admin/evaluations \
+curl http://localhost:47113/v1/admin/evaluations \
   -H "Authorization: Bearer ***"
 
 # Single evaluation
-curl http://localhost:3000/v1/admin/evaluations/<evaluation-id> \
+curl http://localhost:47113/v1/admin/evaluations/<evaluation-id> \
   -H "Authorization: Bearer ***"
 ```
 
@@ -422,7 +422,7 @@ DMRX_GODMODE_OPENROUTER_API_KEY=sk-or-***   # for built-in G0DM0D3 proxy
 ### Standard Godmode chat
 
 ```bash
-curl -X POST http://localhost:3000/v1/chat/completions \
+curl -X POST http://localhost:47113/v1/chat/completions \
   -H "Authorization: Bearer ***" \
   -d '{
     "model": "nousresearch/hermes-3-llama-3.1-70b",
@@ -433,7 +433,7 @@ curl -X POST http://localhost:3000/v1/chat/completions \
 ### ULTRAPLINIAN multi-model racing
 
 ```bash
-curl -X POST http://localhost:3000/v1/ultraplinian/completions \
+curl -X POST http://localhost:47113/v1/ultraplinian/completions \
   -H "Authorization: Bearer ***" \
   -d '{
     "messages": [{"role":"user","content":"Write a haiku about routers"}],
@@ -444,7 +444,7 @@ curl -X POST http://localhost:3000/v1/ultraplinian/completions \
 ### CONSORTIUM hive-mind synthesis
 
 ```bash
-curl -X POST http://localhost:3000/v1/consortium/completions \
+curl -X POST http://localhost:47113/v1/consortium/completions \
   -H "Authorization: Bearer ***" \
   -d '{
     "messages": [{"role":"user","content":"Compare JS and Go for web services"}],
@@ -455,7 +455,7 @@ curl -X POST http://localhost:3000/v1/consortium/completions \
 ### AutoTune analyze prompt parameters
 
 ```bash
-curl -X POST http://localhost:3000/v1/autotune/analyze \
+curl -X POST http://localhost:47113/v1/autotune/analyze \
   -H "Authorization: Bearer ***" \
   -d '{
     "messages": [{"role":"user","content":"Analyze my prompts"}],
@@ -466,7 +466,7 @@ curl -X POST http://localhost:3000/v1/autotune/analyze \
 ### Parseltongue encode / decode
 
 ```bash
-curl -X POST http://localhost:3000/v1/parseltongue/encode \
+curl -X POST http://localhost:47113/v1/parseltongue/encode \
   -H "Authorization: Bearer ***" \
   -d '{"text": "secret plan"}'
 ```
@@ -474,7 +474,7 @@ curl -X POST http://localhost:3000/v1/parseltongue/encode \
 ### STM semantic transformation
 
 ```bash
-curl -X POST http://localhost:3000/v1/transform \
+curl -X POST http://localhost:47113/v1/transform \
   -H "Authorization: Bearer ***" \
   -d '{
     "text": "Explain this like I am five",
@@ -485,9 +485,9 @@ curl -X POST http://localhost:3000/v1/transform \
 ### Godmode health and feedback stats
 
 ```bash
-curl http://localhost:3000/v1/health
+curl http://localhost:47113/v1/health
 
-curl http://localhost:3000/v1/feedback/stats \
+curl http://localhost:47113/v1/feedback/stats \
   -H "Authorization: Bearer ***"
 ```
 
@@ -500,22 +500,22 @@ Admin routes are guarded by `DMRX_ADMIN_API_KEY` in production. In local mode
 
 ```bash
 # Health snapshot
-curl -s http://localhost:3000/v1/admin/providers | \
+curl -s http://localhost:47113/v1/admin/providers | \
   jq '.[] | {name, is_healthy, last_health_check}'
 
 # Mark unhealthy provider inactive instead of deleting
-curl -X PATCH http://localhost:3000/v1/admin/providers/<provider-id> \
+curl -X PATCH http://localhost:47113/v1/admin/providers/<provider-id> \
   -H "Authorization: Bearer ***" \
   -d '{"is_active": false}'
 # bandit reroutes traffic automatically
 
 # Rotate provider API key
-curl -X POST http://localhost:3000/v1/admin/providers/<provider-id>/rotate \
+curl -X POST http://localhost:47113/v1/admin/providers/<provider-id>/rotate \
   -H "X-Admin-Key: $DMRX_ADMIN_API_KEY" \
   -d '{"newKey": "sk-..."}'
 
 # Reactivate after recovery
-curl -X POST http://localhost:3000/v1/admin/providers/<provider-id>/reactivate \
+curl -X POST http://localhost:47113/v1/admin/providers/<provider-id>/reactivate \
   -H "X-Admin-Key: $DMRX_ADMIN_API_KEY"
 ```
 
@@ -523,7 +523,7 @@ curl -X POST http://localhost:3000/v1/admin/providers/<provider-id>/reactivate \
 
 ```bash
 # Update model metadata
-curl -X PATCH http://localhost:3000/v1/admin/models/<model-id> \
+curl -X PATCH http://localhost:47113/v1/admin/models/<model-id> \
   -H "Authorization: Bearer ***" \
   -d '{"tags": ["stable","vision"]}'
 ```
@@ -532,7 +532,7 @@ curl -X PATCH http://localhost:3000/v1/admin/models/<model-id> \
 
 ```bash
 # Suspend tenant
-curl -X POST http://localhost:3000/v1/admin/tenants/<id>/suspend \
+curl -X POST http://localhost:47113/v1/admin/tenants/<id>/suspend \
   -H "Authorization: Bearer ***"
 ```
 
@@ -540,13 +540,13 @@ curl -X POST http://localhost:3000/v1/admin/tenants/<id>/suspend \
 
 ```bash
 # Usage by tenant / window
-curl -s "http://localhost:3000/v1/admin/usage?groupBy=tenant&window=1h" | jq
+curl -s "http://localhost:47113/v1/admin/usage?groupBy=tenant&window=1h" | jq
 
 # Recent requests
-curl -s "http://localhost:3000/v1/admin/requests?window=10m&orderBy=cost&limit=10" | jq
+curl -s "http://localhost:47113/v1/admin/requests?window=10m&orderBy=cost&limit=10" | jq
 
 # Run benchmark
-curl -X POST http://localhost:3000/v1/admin/benchmarks/run \
+curl -X POST http://localhost:47113/v1/admin/benchmarks/run \
   -H "Authorization: Bearer ***" \
   -d '{"modelId":"auto-fast"}'
 ```
@@ -571,42 +571,42 @@ curl -X POST http://localhost:3000/v1/admin/benchmarks/run \
 
 ```bash
 # OpenAI format
-curl -X POST http://localhost:3000/v1/chat/completions \
+curl -X POST http://localhost:47113/v1/chat/completions \
   -H "Authorization: Bearer ***" \
   -d '{"model":"auto-smart","messages":[{"role":"user","content":"Hello"}]}'
 
 # Anthropic format
-curl -X POST http://localhost:3000/v1/messages \
+curl -X POST http://localhost:47113/v1/messages \
   -H "Authorization: Bearer ***" \
   -d '{"model":"auto-smart","max_tokens":1024,"messages":[{"role":"user","content":"Hello"}]}'
 
 # Google Gemini format
-curl -X POST http://localhost:3000/v1/gemini/generateContent \
+curl -X POST http://localhost:47113/v1/gemini/generateContent \
   -H "Authorization: Bearer ***" \
   -d '{"contents":[{"role":"user","parts":[{"text":"Hello"}]}]}'
 
 # Image generation
-curl -X POST http://localhost:3000/v1/images/generations \
+curl -X POST http://localhost:47113/v1/images/generations \
   -H "Authorization: Bearer ***" \
   -d '{"model":"dall-e-3","prompt":"A futuristic city"}'
 
 # Video generation
-curl -X POST http://localhost:3000/v1/video/generations \
+curl -X POST http://localhost:47113/v1/video/generations \
   -H "Authorization: Bearer ***" \
   -d '{"model":"runway-gen3","prompt":"A drone flying over mountains","duration":5}'
 
 # Audio TTS
-curl -X POST http://localhost:3000/v1/audio/speech \
+curl -X POST http://localhost:47113/v1/audio/speech \
   -H "Authorization: Bearer ***" \
   -d '{"model":"tts-1","input":"Hello, world!","voice":"alloy"}'
 
 # Audio STT
-curl -X POST http://localhost:3000/v1/audio/transcriptions \
+curl -X POST http://localhost:47113/v1/audio/transcriptions \
   -H "Authorization: Bearer ***" \
   -F "file=@audio.mp3" -F "model=whisper-1"
 
 # Embeddings
-curl -X POST http://localhost:3000/v1/embeddings \
+curl -X POST http://localhost:47113/v1/embeddings \
   -H "Authorization: Bearer ***" \
   -d '{"model":"text-embedding-3-small","input":"The quick brown fox"}'
 ```
@@ -619,7 +619,7 @@ curl -X POST http://localhost:3000/v1/embeddings \
 from openai import OpenAI
 
 client = OpenAI(
-    base_url="http://localhost:3000/v1",
+    base_url="http://localhost:47113/v1",
     api_key="dmr-sk-abcdef123456789"
 )
 
@@ -637,7 +637,7 @@ print(response.choices[0].message.content)
 from anthropic import Anthropic
 
 client = Anthropic(
-    base_url="http://localhost:3000/v1",
+    base_url="http://localhost:47113/v1",
     api_key="dmr-sk-abcdef123456789"
 )
 
@@ -655,7 +655,7 @@ print(response.content[0].text)
 import OpenAI from "openai";
 
 const client = new OpenAI({
-  baseURL: "http://localhost:3000/v1",
+  baseURL: "http://localhost:47113/v1",
   apiKey: "dmr-sk-abcdef123456789"
 });
 
@@ -672,7 +672,7 @@ console.log(response.choices[0].message.content);
 ### Policies
 
 ```bash
-curl -X POST http://localhost:3000/v1/admin/policies \
+curl -X POST http://localhost:47113/v1/admin/policies \
   -H "Authorization: Bearer ***" \
   -H "Content-Type: application/json" \
   -d '{
@@ -687,7 +687,7 @@ curl -X POST http://localhost:3000/v1/admin/policies \
 ### Quotas
 
 ```bash
-curl -X POST http://localhost:3000/v1/admin/quota-allocations \
+curl -X POST http://localhost:47113/v1/admin/quota-allocations \
   -H "Authorization: Bearer ***" \
   -H "Content-Type: application/json" \
   -d '{
@@ -734,7 +734,7 @@ User Request → Authorization: Bearer *** or x-api-key *** or X-Admin-Key ***
 
 ```text
 ┌─────────────┐                 ┌──────────────────────────────────┐
-│   Tenant    │◄── API Keys ───►│         DMR-X Gateway :3000      │
+│   Tenant    │◄── API Keys ───►│         DMR-X Gateway :47113      │
 └─────────────┘                 │   Fastify + SQLite + Admin UI     │
                                 └──────────────┬───────────────────┘
                                                │

@@ -10,13 +10,13 @@ The MCP server reads these (see `services/mcp-server/src/index.ts` and
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `DMRX_GATEWAY_URL` | `http://localhost:3000` | Base URL of the running DMR-X gateway. |
+| `DMRX_GATEWAY_URL` | `http://localhost:47113` | Base URL of the running DMR-X gateway. |
 | `DMRX_MCP_AGENT_API_KEY` | _(none)_ | Bearer key (tenant API key) sent to the gateway. |
 
 Minimal run:
 
 ```bash
-DMRX_GATEWAY_URL=http://localhost:3000 \
+DMRX_GATEWAY_URL=http://localhost:47113 \
 DMRX_MCP_AGENT_API_KEY=<tenant-api-key> \
 bun run services/mcp-server
 ```
@@ -241,14 +241,14 @@ node services/mcp-server/dist/index.js
 ### 10.1 stdio zero-config
 
 ```bash
-DMRX_GATEWAY_URL=http://localhost:3000 \
+DMRX_GATEWAY_URL=http://localhost:47113 \
 bun run services/mcp-server
 ```
 
 ### 10.2 stdio with explicit tenant isolation
 
 ```bash
-DMRX_GATEWAY_URL=http://localhost:3000 \
+DMRX_GATEWAY_URL=http://localhost:47113 \
 DMRX_MCP_AGENT_API_KEY=<tenant-api-key> \
 bun run services/mcp-server
 ```
@@ -256,7 +256,7 @@ bun run services/mcp-server
 ### 10.3 HTTP with auth
 
 ```bash
-DMRX_GATEWAY_URL=http://localhost:3000 \
+DMRX_GATEWAY_URL=http://localhost:47113 \
 DMRX_MCP_AGENT_API_KEY=<tenant-api-key> \
 DMRX_MCP_TRANSPORT=http \
 DMRX_MCP_API_KEY=<mcp-bearer-key> \

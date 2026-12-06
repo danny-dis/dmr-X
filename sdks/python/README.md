@@ -18,7 +18,7 @@ from dmrx import DMRXClient
 
 client = DMRXClient(
     api_key="dmrx_...",
-    base_url="http://localhost:3000",  # your DMR-X gateway URL
+    base_url="http://localhost:47113",  # your DMR-X gateway URL
 )
 
 # Chat completion with meta-model alias

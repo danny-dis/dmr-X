@@ -1,6 +1,14 @@
 # Changelog
 
-> **Counts current as of v0.5.23:** 46 concrete adapters ship in `services/adapters` (more providers are reachable through the generic OpenAI and Anthropic adapters), the provider catalog lists 145 templates, and the schema ships 86 SQL migrations. Older entries referencing "18 adapters" or "45 SQL migrations" reflect earlier releases. The full provider catalog lives in `docs/reference/AI_PROVIDER_REFERENCE.md`.
+> **Counts current as of v0.5.24:** 46 concrete adapters ship in `services/adapters` (more providers are reachable through the generic OpenAI and Anthropic adapters), the provider catalog lists 145 templates, and the schema ships 86 SQL migrations. Older entries referencing "18 adapters" or "45 SQL migrations" reflect earlier releases. The full provider catalog lives in `docs/reference/AI_PROVIDER_REFERENCE.md`.
+
+## v0.5.24 — Default ports 47113/47114/47115 (2026-12-06)
+
+### Changed
+- The gateway now listens on port 47113 by default instead of 3000. MCP/A2A stays on 47114 and godmode on 47115, so the three local services sit in one block and cannot collide. The single source of truth is `DEFAULT_GATEWAY_PORT` in `packages/utils/src/paths.ts`, and the gateway now resolves its listen port through the same helper companion services use. SDKs, the CLI defaults, the UI dev proxy, Dockerfiles, compose files, `.env.example`, and CI/release smoke steps all follow the new default. Setting `PORT` explicitly still overrides it, so existing deployments with `PORT=3000` in their environment are unaffected.
+
+### Fixed
+- Usage-bookkeeping catch blocks in the fallback executor recognized deadline expiry by comparing the clock, which races when the deadline timer fires a millisecond early. They now also recognize the deadline error by instance, which removes a flaky resolve-instead-of-timeout outcome caught by CI.
 
 ## v0.5.23 — Prune and architecture gates (2026-12-06)
 

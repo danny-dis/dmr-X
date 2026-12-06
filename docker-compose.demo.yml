@@ -9,7 +9,8 @@
 #
 # dmrx-mcp reads dmrx-mcp.config.json (mounted below) and aggregates the
 # filesystem server's tools into the `<serverId>__<tool>` namespace. Editing
-# that file hot-reloads the aggregation (no restart). See docs/MCP.md.
+# that file hot-reloads the aggregation (no restart). See the MCP section of
+# docs/guides/CONFIGURATION.md.
 
 services:
   gateway:
@@ -18,9 +19,9 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "3000:3000"
+      - "47113:47113"
     environment:
-      PORT: "3000"
+      PORT: "47113"
       DMRX_DATA_DIR: /app/data
       DMRX_MCP_ENABLED: "true"
       DMRX_FREE_TIER_STRATEGY: "prioritize"

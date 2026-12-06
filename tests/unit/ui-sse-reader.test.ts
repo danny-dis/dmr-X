@@ -40,7 +40,7 @@ beforeEach(() => {
     setItem: () => {},
     removeItem: () => {},
   });
-  vi.stubGlobal('window', { location: { origin: 'http://localhost:3000' } });
+  vi.stubGlobal('window', { location: { origin: 'http://localhost:47113' } });
 });
 
 afterEach(() => {

@@ -158,7 +158,7 @@ jobs:
         run: |
           set -euo pipefail
           for image in "$NODE_IMAGE" "$BINARY_IMAGE"; do
-            id=$(docker run -d -p 127.0.0.1:47922:3000 -e DMRX_LOCAL_MODE=true -e DMRX_ALLOW_LOCAL_MODE=true -e DMRX_CORS_ORIGIN=http://127.0.0.1:47922 -e DMRX_ADMIN_API_KEY=release-smoke-admin-key-not-secret -e DMRX_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 -e DMRX_MCP_AUTOSTART=false -e DMRX_GODMODE_AUTOSTART=false "$image")
+            id=$(docker run -d -p 127.0.0.1:47922:47113 -e DMRX_LOCAL_MODE=true -e DMRX_ALLOW_LOCAL_MODE=true -e DMRX_CORS_ORIGIN=http://127.0.0.1:47922 -e DMRX_ADMIN_API_KEY=release-smoke-admin-key-not-secret -e DMRX_ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 -e DMRX_MCP_AUTOSTART=false -e DMRX_GODMODE_AUTOSTART=false "$image")
             trap 'docker logs "$id"; docker rm -f "$id"' EXIT
             ready=false
             for i in $(seq 1 60); do

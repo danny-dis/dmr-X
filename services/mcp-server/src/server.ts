@@ -3568,7 +3568,7 @@ export function createDMRXMcpServer(config: DMRXMcpServerConfig = {}): {
   // subagents is fetched lazily from the gateway; failures are non-fatal.
   // -----------------------------------------------------------------------
   const gatewayUrl =
-    config.gatewayUrl || process.env.DMRX_GATEWAY_URL || 'http://localhost:3000';
+    config.gatewayUrl || process.env.DMRX_GATEWAY_URL || 'http://localhost:47113';
   // Legacy shared key (env/config). Per-request isolation is resolved via
   // resolveGatewayKey() which prefers each client's X-DMR-Tenant-Key header.
   const agentApiKey = config.agentApiKey || process.env.DMRX_MCP_AGENT_API_KEY;

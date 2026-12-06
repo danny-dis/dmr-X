@@ -86,7 +86,7 @@ DMR-X - AI Model Router Proxy
 
 Quick Start:
   1. Run: $run_cmd
-  2. Open http://localhost:3000 in your browser
+  2. Open http://localhost:47113 in your browser
   3. Add your API keys on the Provider Keys page
 
 Data is stored in: $data_dir

@@ -99,7 +99,7 @@ COPY --from=builder /app/services ./services
 COPY --from=builder /app/apps ./apps
 
 ENV NODE_ENV=production \
-    PORT=3000 \
+    PORT=47113 \
     DMRX_DATA_DIR=/app/data \
     DMRX_UI_DIR=/app/apps/gateway/public
 
@@ -107,7 +107,7 @@ ENV NODE_ENV=production \
 # children, and Bun's process model doesn't do that itself).
 USER dmrx
 
-EXPOSE 3000
+EXPOSE 47113
 
 # tini (PID 1) → bun → gateway. The Tini wrapper forwards signals
 # (SIGTERM, SIGINT) so `docker stop` triggers the gateway's graceful
@@ -118,7 +118,7 @@ ENTRYPOINT ["/sbin/tini", "--"]
 # are unhealthy. Interval=30s, timeout=5s, start_period=15s (DB init).
 # retries=3 means we only mark unhealthy after 3 consecutive failures.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://127.0.0.1:3000/healthz || exit 1
+  CMD wget --quiet --tries=1 --spider http://127.0.0.1:47113/healthz || exit 1
 
 CMD ["bun", "apps/gateway/dist/main.js"]
 
@@ -151,11 +151,11 @@ COPY --from=binary-builder --chown=nonroot:nonroot /out/node_modules /app/node_m
 RUN mkdir -p /app/data && chown nonroot:nonroot /app/data
 
 ENV NODE_ENV=production \
-    PORT=3000 \
+    PORT=47113 \
     DMRX_DATA_DIR=/app/data \
     DMRX_UI_DIR=/app/public
 
-EXPOSE 3000
+EXPOSE 47113
 
 USER nonroot
 

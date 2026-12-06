@@ -36,7 +36,7 @@ DMR-X is a universal AI routing and orchestration platform. A single Fastify gat
 
 ```bash
 bun install              # Install dependencies
-bun run dev:gateway      # Start gateway dev server (:3000)
+bun run dev:gateway      # Start gateway dev server (:47113)
 bun run dev:ui           # Start UI dev server (Vite at :4200)
 bun run build            # Build all packages + UI
 bun run start            # Start production gateway
@@ -111,7 +111,7 @@ Copy `.env.example` to `.env`. Key variables:
 - `DMRX_LOCAL_MODE=true` â€” local dev, skip auth
 - `DMRX_ADMIN_API_KEY` â€” admin route auth (required in production)
 - `DMRX_ENCRYPTION_KEY` â€” AES-256-GCM key for provider key encryption
-- `PORT=3000` â€” gateway port
+- `PORT=47113` â€” gateway port
 - `VITE_API_BASE=` â€” empty for same-origin UI API calls
 
 See `docs/CONFIGURATION.md` for the full reference.

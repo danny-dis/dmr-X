@@ -100,7 +100,7 @@ fi
 cat > "$INSTALL_DIR/start-dmrx" << 'STARTEOF'
 #!/usr/bin/env bash
 echo "Starting DMR-X..."
-echo "Open http://localhost:3000 in your browser"
+echo "Open http://localhost:47113 in your browser"
 echo "Press Ctrl+C to stop"
 echo ""
 exec "${HOME}/.dmr-x/bin/dmrx"
@@ -115,7 +115,7 @@ echo ""
 echo "  To start DMR-X:"
 echo "    1. Open a new terminal"
 echo "    2. Run: dmrx"
-echo "    3. Open http://localhost:3000"
+echo "    3. Open http://localhost:47113"
 echo ""
 echo "  To add API keys:"
 echo "    - Go to Provider Keys page in the UI"

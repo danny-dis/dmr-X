@@ -7,7 +7,7 @@ Run against any running DMR-X gateway:
 
 Set environment variables or edit below:
     DMRX_API_KEY=<your-api-key>
-    DMRX_BASE_URL=http://localhost:3000
+    DMRX_BASE_URL=http://localhost:47113
 """
 
 import os
@@ -15,7 +15,7 @@ import sys
 
 # ── Configuration ─────────────────────────────────────────────────
 API_KEY = os.environ.get("DMRX_API_KEY", "dmrx_dev_key")
-BASE_URL = os.environ.get("DMRX_BASE_URL", "http://localhost:3000")
+BASE_URL = os.environ.get("DMRX_BASE_URL", "http://localhost:47113")
 
 # ── Demo ──────────────────────────────────────────────────────────
 def demo_chat_sync(client):

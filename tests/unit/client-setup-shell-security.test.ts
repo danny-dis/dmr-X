@@ -16,7 +16,7 @@ describe('CLI shell profile serialization', () => {
       fs.mkdirSync(path.join(location.home, '.claude'));
       fs.writeFileSync(path.join(location.home, '.claude/settings.json'), '{invalid');
       process.exitCode = 0;
-      await createSetupCommand().parseAsync(['--claude', '--base-url', 'http://127.0.0.1:3000/v1'], { from: 'user' });
+      await createSetupCommand().parseAsync(['--claude', '--base-url', 'http://127.0.0.1:47113/v1'], { from: 'user' });
       expect(process.exitCode).toBe(1);
       expect(vi.mocked(console.log).mock.calls.flat().join('\n')).not.toContain('Setup complete');
     } finally { process.exitCode = oldExit; }
@@ -26,7 +26,7 @@ describe('CLI shell profile serialization', () => {
     if (existing) fs.writeFileSync(profile, 'export GEMINI_API_KEY="old"\n');
     const marker = path.join(location.home, 'executed').replaceAll('\\', '/');
     const value = `$(printf injected > "${marker}")'$&`;
-    await createSetupCommand().parseAsync(['--gemini', '--base-url', 'http://127.0.0.1:3000/v1', '--api-key', value], { from: 'user' });
+    await createSetupCommand().parseAsync(['--gemini', '--base-url', 'http://127.0.0.1:47113/v1', '--api-key', value], { from: 'user' });
     const result = execFileSync('bash', ['-c', 'source "$1"; printf "%s" "$GEMINI_API_KEY"', '--', profile], { encoding: 'utf8' });
     expect(fs.existsSync(marker)).toBe(false);
     expect(result).toBe(value);
@@ -34,16 +34,16 @@ describe('CLI shell profile serialization', () => {
   it.each(['# existing comment', 'echo existing\n# >>> interactive guard'])('adds exports on a separate executable line after %s', async initial => {
     const profile = path.join(location.home, '.bashrc');
     fs.writeFileSync(profile, initial);
-    await createSetupCommand().parseAsync(['--gemini', '--base-url', 'http://127.0.0.1:3000/v1', '--api-key', 'fixture'], { from: 'user' });
+    await createSetupCommand().parseAsync(['--gemini', '--base-url', 'http://127.0.0.1:47113/v1', '--api-key', 'fixture'], { from: 'user' });
     const result = execFileSync('bash', ['-c', 'source "$1" >/dev/null; printf "%s" "$GOOGLE_GEMINI_BASE_URL"', '--', profile], { encoding: 'utf8' });
-    expect(result).toBe('http://127.0.0.1:3000');
+    expect(result).toBe('http://127.0.0.1:47113');
   });
   it.each([false, true])('encodes Codex TOML strings without injecting assignments, existing=%s', async existing => {
     const config = path.join(location.home, '.codex/config.toml');
     fs.mkdirSync(path.dirname(config), { recursive: true });
     if (existing) fs.writeFileSync(config, '[provider.dmr-x]\nbase_url = "old"\napi_key = "old"\n');
     const value = 'fixture"\n[malicious]\nflag = "yes"\\tail';
-    await createSetupCommand().parseAsync(['--codex', '--base-url', 'http://127.0.0.1:3000/v1', '--api-key', value], { from: 'user' });
+    await createSetupCommand().parseAsync(['--codex', '--base-url', 'http://127.0.0.1:47113/v1', '--api-key', value], { from: 'user' });
     const content = fs.readFileSync(config, 'utf8');
     expect(content).toContain(`api_key = ${JSON.stringify(value)}`);
     expect(content.split('\n')).not.toContain('[malicious]');
@@ -58,7 +58,7 @@ describe('CLI shell profile serialization', () => {
     const oldExit = process.exitCode;
     try {
       process.exitCode = 0;
-      await createSetupCommand().parseAsync(['--codex', '--base-url', 'http://127.0.0.1:3000/v1'], { from: 'user' });
+      await createSetupCommand().parseAsync(['--codex', '--base-url', 'http://127.0.0.1:47113/v1'], { from: 'user' });
       expect(process.exitCode).toBe(1);
       expect(fs.readFileSync(config, 'utf8')).toBe(original);
       expect(vi.mocked(console.log).mock.calls.flat().join('\n')).not.toContain('Setup complete');

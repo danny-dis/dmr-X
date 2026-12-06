@@ -70,7 +70,7 @@ Your Client (any format)
   +-----------+
   | DMR-X     |   Accepts OpenAI, Anthropic, or Gemini wire format
   | Gateway    |   Converts to unified internal representation
-  | :3000     |   Routes to best provider based on cost/latency/quality
+  | :47113     |   Routes to best provider based on cost/latency/quality
   +-----------+
         |
         v
@@ -99,7 +99,7 @@ You send requests in your preferred format. DMR-X converts, routes, and executes
 
 ```bash
 # Create an API key for a tenant
-curl -X POST http://localhost:3000/v1/admin/api-keys \
+curl -X POST http://localhost:47113/v1/admin/api-keys \
   -H "Content-Type: application/json" \
   -H "x-api-key: YOUR_ADMIN_API_KEY" \
   -d '{
@@ -122,7 +122,7 @@ You can also create tenant-scoped keys with optional compression settings, allow
 ### List existing keys
 
 ```bash
-curl http://localhost:3000/v1/admin/api-keys \
+curl http://localhost:47113/v1/admin/api-keys \
   -H "x-api-key: YOUR_ADMIN_API_KEY"
 ```
 
@@ -228,7 +228,7 @@ Use these exactly like a model name. The router resolves them to an actual provi
 
 ```bash
 # Instead of picking "gpt-4o" or "claude-sonnet-4-0520":
-export ANTHROPIC_BASE_URL=http://localhost:3000/v1
+export ANTHROPIC_BASE_URL=http://localhost:47113/v1
 export ANTHROPIC_API_KEY=dmrx_your_api_key_here
 claude --model auto-coding
 ```
@@ -260,7 +260,7 @@ Free-tier behavior is controlled by two mechanisms that work together:
 Set these environment variables before running Claude Code:
 
 ```bash
-export ANTHROPIC_BASE_URL=http://localhost:3000/v1
+export ANTHROPIC_BASE_URL=http://localhost:47113/v1
 export ANTHROPIC_API_KEY=dmrx_your_api_key_here
 ```
 
@@ -289,7 +289,7 @@ Claude Code sends Anthropic-formatted requests to `/v1/messages`. DMR-X routes t
 If your Claude Code setup uses the OpenAI-compatible path:
 
 ```bash
-export OPENAI_BASE_URL=http://localhost:3000/v1
+export OPENAI_BASE_URL=http://localhost:47113/v1
 export OPENAI_API_KEY=dmrx_your_api_key_here
 ```
 
@@ -297,7 +297,7 @@ export OPENAI_API_KEY=dmrx_your_api_key_here
 
 1. Open Cursor Settings > Models
 2. Click + Add Model (or configure OpenAI API Key)
-3. Set API Base URL to: `http://localhost:3000/v1`
+3. Set API Base URL to: `http://localhost:47113/v1`
 4. Set API Key to: `dmrx_your_api_key_here`
 5. Enter a meta-model alias as the model name: `auto-coding`, `auto-fast`, `auto-smart`, `auto-agentic`, `auto`, or `auto-free`
 
@@ -314,28 +314,28 @@ In your `~/.continue/config.json`:
       "title": "DMR-X Auto Coding",
       "provider": "openai",
       "model": "auto-coding",
-      "apiBase": "http://localhost:3000/v1",
+      "apiBase": "http://localhost:47113/v1",
       "apiKey": "dmrx_your_api_key_here"
     },
     {
       "title": "DMR-X Auto Smart",
       "provider": "anthropic",
       "model": "auto-smart",
-      "apiBase": "http://localhost:3000/v1",
+      "apiBase": "http://localhost:47113/v1",
       "apiKey": "dmrx_your_api_key_here"
     },
     {
       "title": "DMR-X Auto Agentic",
       "provider": "openai",
       "model": "auto-agentic",
-      "apiBase": "http://localhost:3000/v1",
+      "apiBase": "http://localhost:47113/v1",
       "apiKey": "dmrx_your_api_key_here"
     },
     {
       "title": "DMR-X Auto Free (Godmode)",
       "provider": "openai",
       "model": "auto-free",
-      "apiBase": "http://localhost:3000/v1",
+      "apiBase": "http://localhost:47113/v1",
       "apiKey": "dmrx_your_api_key_here"
     }
   ]
@@ -348,7 +348,7 @@ In your `~/.continue/config.json`:
 from openai import OpenAI
 
 client = OpenAI(
-    base_url="http://localhost:3000/v1",
+    base_url="http://localhost:47113/v1",
     api_key="dmrx_your_api_key_here",
 )
 
@@ -371,7 +371,7 @@ print(response.choices[0].message.content)
 import OpenAI from "openai";
 
 const client = new OpenAI({
-  baseURL: "http://localhost:3000/v1",
+  baseURL: "http://localhost:47113/v1",
   apiKey: "dmrx_...",
 });
 
@@ -394,7 +394,7 @@ console.log(response.choices[0].message.content);
 import anthropic
 
 client = anthropic.Anthropic(
-    base_url="http://localhost:3000/v1",
+    base_url="http://localhost:47113/v1",
     api_key="dmrx_your_api_key_here",
 )
 
@@ -416,7 +416,7 @@ print(response.content[0].text)
 import Anthropic from "@anthropic-ai/sdk";
 
 const client = new Anthropic({
-  baseURL: "http://localhost:3000/v1",
+  baseURL: "http://localhost:47113/v1",
   apiKey: "dmrx_...",
 });
 
@@ -442,7 +442,7 @@ const genAI = new GoogleGenerativeAI("dmrx_your_api_key_here");
 const model = genAI.getGenerativeModel({
   model: "auto-fast",  // dynamically picks fastest free model
 }, {
-  baseUrl: "http://localhost:3000/v1",
+  baseUrl: "http://localhost:47113/v1",
 });
 
 const result = await model.generateContent("Explain quantum computing in one paragraph.");
@@ -454,7 +454,7 @@ console.log(result.response.text());
 OpenAI format (meta-model):
 
 ```bash
-curl http://localhost:3000/v1/chat/completions \
+curl http://localhost:47113/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer dmrx_your_api_key_here" \
   -d '{
@@ -467,7 +467,7 @@ curl http://localhost:3000/v1/chat/completions \
 Anthropic format (meta-model):
 
 ```bash
-curl http://localhost:3000/v1/messages \
+curl http://localhost:47113/v1/messages \
   -H "Content-Type: application/json" \
   -H "x-api-key: dmrx_your_api_key_here" \
   -d '{
@@ -481,7 +481,7 @@ curl http://localhost:3000/v1/messages \
 Gemini format (meta-model):
 
 ```bash
-curl http://localhost:3000/v1/gemini/generateContent \
+curl http://localhost:47113/v1/gemini/generateContent \
   -H "Content-Type: application/json" \
   -H "x-api-key: dmrx_your_api_key_here" \
   -d '{
@@ -507,14 +507,14 @@ model_provider = "dmrx"
 
 [model_providers.dmrx]
 name = "DMR-X Gateway"
-base_url = "http://localhost:3000/v1"
+base_url = "http://localhost:47113/v1"
 env_key = "DMRX_API_KEY"
 wire_api = "chat"
 requires_openai_auth = false
 EOF
 
 # Method B: Environment variables
-export OPENAI_BASE_URL=http://localhost:3000/v1
+export OPENAI_BASE_URL=http://localhost:47113/v1
 export OPENAI_API_KEY=dmrx_your_api_key_here
 
 # Method C: Using the CLI
@@ -553,7 +553,7 @@ DMR-X supports [Google Antigravity (agy)](https://cloud.google.com/code) via cus
 dmrx setup --antigravity
 
 # Or configure agy to point at your DMR-X gateway
-export AGY_BASE_URL=http://localhost:3000
+export AGY_BASE_URL=http://localhost:47113
 export AGY_API_KEY=dmrx_your_api_key_here
 ```
 
@@ -603,7 +603,7 @@ Python streaming example (OpenAI format):
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:3000/v1", api_key="dmrx_your_api_key_here")
+client = OpenAI(base_url="http://localhost:47113/v1", api_key="dmrx_your_api_key_here")
 
 stream = client.chat.completions.create(
     model="auto-coding",  # dynamically picks best free coding model
@@ -766,7 +766,7 @@ Auth: `Authorization: Bearer dmrx_...`
 Create an agent definition:
 
 ```bash
-curl -X POST http://localhost:3000/v1/agents \
+curl -X POST http://localhost:47113/v1/agents \
   -H "Authorization: Bearer dmrx_your_api_key_here" \
   -H "Content-Type: application/json" \
   -d '{
@@ -787,7 +787,7 @@ curl -X POST http://localhost:3000/v1/agents \
 > `POST /v1/agents`:
 >
 > ```bash
-> curl -X POST http://localhost:3000/v1/agents/:definitionId/deploy \
+> curl -X POST http://localhost:47113/v1/agents/:definitionId/deploy \
 >   -H "Authorization: Bearer dmrx_your_api_key_here" \
 >   -H "Content-Type: application/json" -d '{}'
 > ```
@@ -798,7 +798,7 @@ curl -X POST http://localhost:3000/v1/agents \
 Deploy an instance:
 
 ```bash
-curl -X POST http://localhost:3000/v1/agents/:definitionId/deploy \
+curl -X POST http://localhost:47113/v1/agents/:definitionId/deploy \
   -H "Authorization: Bearer dmrx_your_api_key_here" \
   -H "Content-Type: application/json" \
   -d '{
@@ -828,7 +828,7 @@ curl -X POST http://localhost:3000/v1/agents/:definitionId/deploy \
 Send a chat message to an agent instance:
 
 ```bash
-curl -X POST http://localhost:3000/v1/agents/:instanceId/chat \
+curl -X POST http://localhost:47113/v1/agents/:instanceId/chat \
   -H "Authorization: Bearer dmrx_your_api_key_here" \
   -H "Content-Type: application/json" \
   -d '{
@@ -845,7 +845,7 @@ The response includes `conversationId`, `all_steps`, and optional `budget` info.
 Resume a paused conversation (e.g. after approval gate):
 
 ```bash
-curl -X POST http://localhost:3000/v1/agents/:instanceId/chat/:conversationId/resume \
+curl -X POST http://localhost:47113/v1/agents/:instanceId/chat/:conversationId/resume \
   -H "Authorization: Bearer dmrx_your_api_key_here" \
   -H "Content-Type: application/json" \
   -d '{
@@ -858,7 +858,7 @@ curl -X POST http://localhost:3000/v1/agents/:instanceId/chat/:conversationId/re
 Cancel a running conversation:
 
 ```bash
-curl -X POST http://localhost:3000/v1/agents/:instanceId/chat/:conversationId/cancel \
+curl -X POST http://localhost:47113/v1/agents/:instanceId/chat/:conversationId/cancel \
   -H "Authorization: Bearer dmrx_your_api_key_here"
 ```
 
@@ -886,7 +886,7 @@ curl -X POST http://localhost:3000/v1/agents/:instanceId/chat/:conversationId/ca
 Import from GitHub:
 
 ```bash
-curl -X POST http://localhost:3000/v1/agents/import \
+curl -X POST http://localhost:47113/v1/agents/import \
   -H "Authorization: Bearer dmrx_your_api_key_here" \
   -H "Content-Type: application/json" \
   -d '{
@@ -899,7 +899,7 @@ curl -X POST http://localhost:3000/v1/agents/import \
 Import from ZIP (multipart):
 
 ```bash
-curl -X POST "http://localhost:3000/v1/agents/import?modelTier=auto" \
+curl -X POST "http://localhost:47113/v1/agents/import?modelTier=auto" \
   -H "Authorization: Bearer dmrx_your_api_key_here" \
   -F "file=@agents.zip"
 ```
@@ -914,7 +914,7 @@ DMR-X provides a meta-agent dispatcher. You give it a task (and optional categor
 
 ```bash
 # Match only
-curl -X POST http://localhost:3000/v1/agentic/dispatch \
+curl -X POST http://localhost:47113/v1/agentic/dispatch \
   -H "Authorization: Bearer dmrx_your_api_key_here" \
   -H "Content-Type: application/json" \
   -d '{
@@ -925,7 +925,7 @@ curl -X POST http://localhost:3000/v1/agentic/dispatch \
   }'
 
 # One-shot run
-curl -X POST http://localhost:3000/v1/agentic/dispatch \
+curl -X POST http://localhost:47113/v1/agentic/dispatch \
   -H "Authorization: Bearer dmrx_your_api_key_here" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1013,7 +1013,7 @@ When you send requests with `model: "auto-free"` to `/v1/chat/completions`, DMR-
 4. Fall back to normal `auto-free` routing if godmode is not initialized.
 
 ```bash
-curl http://localhost:3000/v1/chat/completions \
+curl http://localhost:47113/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer dmrx_your_api_key_here" \
   -d '{
@@ -1106,7 +1106,7 @@ Set via `DMRX_DEPLOYMENT_MODE`.
 List available models (public, no auth):
 
 ```bash
-curl http://localhost:3000/v1/models
+curl http://localhost:47113/v1/models
 ```
 
 #### Tenants & orgs
@@ -1338,7 +1338,7 @@ Enable POST `/v1/admin/api-keys/:id/compression` with:
 Override per-request:
 
 ```bash
-curl -X POST http://localhost:3000/v1/chat/completions \
+curl -X POST http://localhost:47113/v1/chat/completions \
   -H "Authorization: Bearer dmrx_your_api_key_here" \
   -H "x-compression: smartcrusher" \
   -d '{...}'
@@ -1350,15 +1350,15 @@ curl -X POST http://localhost:3000/v1/chat/completions \
 
 ```bash
 # Basic liveness
-curl http://localhost:3000/health
+curl http://localhost:47113/health
 # {"status":"ok"}
 
 # Readiness (includes SQLite check)
-curl http://localhost:3000/healthz
+curl http://localhost:47113/healthz
 # {"status":"ok","checks":{"sqlite":"ok"}}
 
 # Detailed readiness
-curl http://localhost:3000/ready
+curl http://localhost:47113/ready
 # {"status":"ready"}
 ```
 
